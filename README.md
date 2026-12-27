@@ -62,6 +62,10 @@ On the free plan the site sleeps after 15 minutes without traffic and takes abou
 
 Both are replaced a little while after they break.
 
+## Entrances and music
+
+Each wrestler walks down the ramp to their own theme before the bell. Press any button to skip. The music is synthesised in the browser. Browsers block sound until somebody clicks or presses a key on the game screen, so do that once if you start matches from a phone. **M** mutes.
+
 ## Test
 
 ```bash
@@ -72,6 +76,7 @@ npm test
 
 - [x] Prototype: ring, three wrestlers, strikes, grab, block, stamina, pins, finishers, computer opponent
 - [ ] Directional grapples, counters, rope throws, submissions, body-part damage
-- [ ] Entrances, slow motion, commentary, music
+- [x] Entrances and music
+- [ ] Slow motion, commentary
 - [x] Up to 4 players with phones as controllers, free-for-all
 - [ ] Career mode, create-a-wrestler

@@ -13,6 +13,7 @@ const FILES = new Map([
   ['/controller.html', 'controller.html'], ['/js/main.js', 'js/main.js'],
   ['/js/combat.js', 'js/combat.js'], ['/js/ai.js', 'js/ai.js'], ['/js/controller.js', 'js/controller.js'], ['/js/net.js', 'js/net.js'],
   ['/js/arena.js', 'js/arena.js'], ['/js/models.js', 'js/models.js'],
+  ['/js/music.js', 'js/music.js'], ['/js/entrance.js', 'js/entrance.js'],
 ]);
 const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript' };
 

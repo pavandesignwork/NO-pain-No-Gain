@@ -12,6 +12,8 @@
 <canvas id="view"></canvas>
 
 <div id="hud" hidden></div>
+<div id="entrant" hidden></div>
+<button id="skip" hidden>Skip entrances</button>
 <div id="banner" aria-live="polite"></div>
 <div id="prompt"></div>
 
@@ -46,9 +48,11 @@
     <small>The computer fills empty places.</small>
   </div>
   <div id="roster"></div>
-  <p class="help"><kbd>WASD</kbd> move · <kbd>J</kbd> punch · <kbd>K</kbd> kick · <kbd>L</kbd> grab · <kbd>Space</kbd> block · <kbd>I</kbd> finisher · <kbd>P</kbd> pin<br>
+  <p class="help"><kbd>WASD</kbd> move · <kbd>J</kbd> punch · <kbd>K</kbd> kick · <kbd>L</kbd> grab · <kbd>Space</kbd> block · <kbd>I</kbd> finisher · <kbd>P</kbd> pin · <kbd>M</kbd> mute<br>
   Pinned or knocked down? Tap <kbd>Space</kbd> fast. Taking hits fills your lightning bolts.<br>Grab next to the ladder to pick it up, punch to swing, Grab to stand it up, Grab again to climb, then punch to dive. Slam someone beside the table to put them through it.</p>
 </div>
+
+<button id="sound">🔈 Click for sound</button>
 
 <script type="module" src="js/main.js"></script>
 </body>

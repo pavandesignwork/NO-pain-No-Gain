@@ -3,6 +3,8 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 import { ROSTER, MOVES, MAX_FIGHTERS, CLIMB_TIME, createMatch, step, distance, nearest, heldBy, ladderInReach, tableNear } from './combat.js';
 import { createAI, think } from './ai.js';
 import { hostScreen } from './net.js';
+import { music } from './music.js';
+import { walkIn, ENTRANCE_TIME } from './entrance.js';
 import { buildArena, mesh, createPropModel } from './arena.js';
 import { createModel, createReferee, LOOKS } from './models.js';
 
@@ -222,6 +224,7 @@ function lobby() {
     const n = seats.indexOf(i);
     if (playing()) {
       if (n < 0) text = 'Match in progress. You join the next one.';
+      else if (intro) text = 'Entrances. Press any button to skip.';
       else text = match.fighters[n].out ? "You're out!" : promptFor(n, ['Block', 'Pin', 'Finisher', 'Grab', 'Punch']) || 'Fight!';
     }
     const state = { type: 'screen', playing: playing() && n >= 0, canStart: canStart() && !playing(), text };
@@ -238,8 +241,108 @@ function banner(text, seconds = 0.9) { $('banner').textContent = text; bannerTim
 
 function unlockAudio() {
   try { audio ||= new AudioContext(); audio.resume(); } catch { audio = null; }
+  music.attach(audio);
 }
+// Browsers stay silent until somebody clicks or presses a key on this screen.
 addEventListener('pointerdown', unlockAudio);
+addEventListener('keydown', unlockAudio);
+
+function showSound() {
+  const locked = !audio || audio.state !== 'running';
+  const label = music.muted ? '🔇 Sound off' : locked ? '🔈 Click for sound' : '🔊 Sound on';
+  if ($('sound').textContent !== label) $('sound').textContent = label;
+}
+$('skip').onclick = () => { if (intro) beginFight(); };
+$('sound').onclick = () => {
+  const wasLocked = !audio || audio.state !== 'running';
+  unlockAudio();
+  if (!wasLocked || music.muted) music.toggle();
+  $('sound').blur();
+};
+// The first press on the button must unlock, not mute.
+$('sound').addEventListener('pointerdown', (e) => e.stopPropagation());
+addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat) music.toggle(); });
+
+// ---------- entrances ----------
+let intro = null; // { n: who is walking out, t: seconds into their walk, age }
+
+const sparkGeo = new THREE.BufferGeometry(), sparkAt = new Float32Array(240 * 3), sparkSpeed = new Float32Array(240 * 3);
+sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkAt, 3));
+const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ size: 0.16, transparent: true }));
+sparks.visible = false;
+sparks.frustumCulled = false;
+scene.add(sparks);
+let sparkLife = 0;
+function fireworks(color) {
+  for (let i = 0; i < 240; i++) {
+    sparkAt.set([i % 2 ? -2.3 : 2.3, -0.6, -16], i * 3);
+    sparkSpeed.set([(Math.random() - 0.5) * 2.5, 4 + Math.random() * 6, (Math.random() - 0.5) * 2.5], i * 3);
+  }
+  sparks.material.color.setHex(color);
+  sparks.visible = true;
+  sparkLife = 1.6;
+}
+function moveSparks(dt) {
+  if (sparkLife <= 0) { sparks.visible = false; return; }
+  sparkLife -= dt;
+  for (let i = 0; i < 240; i++) {
+    sparkSpeed[i * 3 + 1] -= 9 * dt;
+    for (let k = 0; k < 3; k++) sparkAt[i * 3 + k] += sparkSpeed[i * 3 + k] * dt;
+  }
+  sparks.material.opacity = Math.min(1, sparkLife);
+  sparkGeo.attributes.position.needsUpdate = true;
+}
+
+function announce(n) {
+  const def = match.fighters[n].def;
+  intro.n = n;
+  intro.t = 0;
+  $('entrant').hidden = false;
+  $('entrant').style.setProperty('--c', '#' + COLORS[n].toString(16).padStart(6, '0'));
+  $('entrant').innerHTML = `<small>${playerName(n)} · now entering</small><strong></strong><small></small>`;
+  $('entrant').querySelector('strong').textContent = def.name;
+  $('entrant').querySelectorAll('small')[1].textContent = 'Finisher: ' + def.finisher;
+  music.play(def.id);
+  fireworks(def.color);
+  tone(70, 0.8, 'sawtooth', 0.25, 0.4);
+  hype = 1;
+}
+
+function beginFight() {
+  intro = null;
+  $('entrant').hidden = true;
+  $('hud').hidden = false;
+  $('touch').hidden = !!pads.some(Boolean) || !matchMedia('(pointer: coarse)').matches;
+  held.clear();
+  pressed = [];
+  pads.forEach((p) => { if (p) p.presses = []; });
+  music.play('fight');
+  banner('FIGHT!', 1.2);
+  for (const n of [0, 1]) setTimeout(() => tone(880, 0.5, 'triangle', 0.25, 1), n * 180); // the bell
+  lobby();
+}
+
+function runEntrances(time, dt) {
+  intro.t += dt;
+  intro.age += dt;
+  // Any button skips, after a moment so the Start press doesn't count.
+  const asked = pressed.length > 0 || pads.some((p) => p && p.presses.length);
+  pressed = [];
+  pads.forEach((p) => { if (p) p.presses = []; });
+  if (asked && intro.age > 1) return beginFight();
+  if (intro.t >= ENTRANCE_TIME) {
+    if (intro.n + 1 >= match.fighters.length) return beginFight();
+    announce(intro.n + 1);
+  }
+  match.fighters.forEach((f, i) => {
+    models[i].root.visible = i <= intro.n;
+    if (i > intro.n) return;
+    const at = i === intro.n ? walkIn(intro.t, f) : { x: f.x, y: 0, z: f.z, yaw: f.yaw, walking: false, taunt: false };
+    const actor = { ...f, x: at.x, z: at.z, yaw: at.yaw, walking: at.walking, state: 'idle' };
+    pose(models[i], actor, { ...match, winner: at.taunt ? i : null }, i, time, dt);
+    models[i].root.position.y = at.y;
+  });
+}
 
 const randomDef = (taken) => {
   const left = ROSTER.filter((d) => !taken.includes(d));
@@ -299,10 +402,12 @@ function start(players, picks) {
   buildHud();
   held.clear(); pressed = []; overTime = 0;
   $('menu').hidden = true;
-  $('hud').hidden = false;
-  $('touch').hidden = !!pads.some(Boolean) || !matchMedia('(pointer: coarse)').matches;
-  banner('FIGHT!', 1.2);
-  tone(660, 0.6, 'triangle', 0.25, 1);
+  $('hud').hidden = true;
+  // Touch players get a Skip button instead of the pad while the walk-ins play.
+  $('touch').hidden = true;
+  $('banner').textContent = '';
+  intro = { n: 0, t: 0, age: 0 };
+  announce(0);
 }
 
 for (const button of document.querySelectorAll('#count button')) {
@@ -381,6 +486,7 @@ function react(event) {
   else if (event.type === 'win') {
     const name = playerName(event.who);
     banner(name === 'YOU' ? '3! YOU WIN!' : `3! ${name} WINS!`, 99);
+    music.play(match.fighters[event.who].def.id);
     for (const n of [0, 1, 2]) setTimeout(() => tone(660, 0.5, 'triangle', 0.25, 1), n * 250);
     hype = 1;
   }
@@ -463,7 +569,16 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   const time = now / 1000;
-  if (match) {
+  showSound();
+  $('skip').hidden = !intro;
+  moveSparks(dt);
+  referee.root.visible = !intro; // keep the entrance shot clear
+  if ($('menu').hidden === false && (!match || overTime > 3.5)) music.play('menu');
+  if (intro) {
+    runEntrances(time, dt);
+    acc = 0;
+  }
+  if (match && !intro) {
     acc += dt;
     while (acc >= DT) {
       acc -= DT;
@@ -478,21 +593,29 @@ function frame(now) {
       }
     }
     match.fighters.forEach((f, i) => pose(models[i], f, match, i, time, dt));
-    drawProps(dt);
     updateHud();
     if (playing()) lobby();
     const alive = match.fighters.filter((f) => !f.out);
     const mean = (key) => alive.reduce((sum, f) => sum + f[key], 0) / alive.length;
     focus.lerp(new THREE.Vector3(mean('x'), aloft() ? 1.9 : 0.6, mean('z')), Math.min(1, dt * 4));
-  } else {
+  } else if (!match) {
     focus.set(0, 0.8, 0);
   }
+  if (match) drawProps(dt);
+  if (intro && playing()) lobby();
   // Pull back on narrow screens and when the fighters are far apart.
   const alive = match ? match.fighters.filter((f) => !f.out) : [];
   const spread = match ? Math.max(0, ...alive.flatMap((a) => alive.map((b) => distance(a, b)))) : 6;
   const reach = (6.5 + spread * 0.55 + (aloft() ? 2.2 : 0)) * Math.max(1, 1.25 / camera.aspect);
   const sway = match ? 0 : Math.sin(time * 0.2) * 5;
-  camera.position.lerp(new THREE.Vector3(focus.x * 0.4 + sway, reach * 0.68, focus.z * 0.5 + reach * 0.92), Math.min(1, dt * 3));
+  if (intro) {
+    // Low shot from the ring side, following whoever is walking out.
+    const at = models[intro.n].root.position, back = Math.max(1, 1.2 / camera.aspect);
+    camera.position.lerp(new THREE.Vector3(at.x + 2.6 * back, 1.9, at.z + 5.4 * back), Math.min(1, dt * (intro.t < 0.2 ? 30 : 4)));
+    focus.set(at.x, at.y + 1.2, at.z);
+  } else {
+    camera.position.lerp(new THREE.Vector3(focus.x * 0.4 + sway, reach * 0.68, focus.z * 0.5 + reach * 0.92), Math.min(1, dt * 3));
+  }
   camera.lookAt(focus);
   camera.position.x += (Math.random() - 0.5) * shake;
   camera.position.y += (Math.random() - 0.5) * shake;

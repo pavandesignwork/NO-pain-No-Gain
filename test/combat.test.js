@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ROSTER, RING, createMatch, step } from '../js/combat.js';
 import { createAI, think } from '../js/ai.js';
+import { walkIn, ENTRANCE_TIME } from '../js/entrance.js';
+import { TRACKS } from '../js/music.js';
 
 const DT = 1 / 60;
 const idle = { x: 0, z: 0, block: false, action: null, mash: false };
@@ -205,4 +207,27 @@ test('computer fighters climb and dive', () => {
   }
   console.log('dives', dives);
   assert.ok(dives > 0);
+});
+
+test('an entrance ends on the starting spot, without jumps', () => {
+  const home = { x: 2.4, z: -2 };
+  let last = walkIn(0, home);
+  for (let t = DT; t <= ENTRANCE_TIME; t += DT) {
+    const at = walkIn(t, home);
+    assert.ok(Math.hypot(at.x - last.x, at.y - last.y, at.z - last.z) < 0.3, `jump at ${t.toFixed(2)}`);
+    last = at;
+  }
+  assert.deepEqual([last.x, last.y, last.z], [2.4, 0, -2]);
+});
+
+test('every wrestler has a theme, and the patterns are well formed', () => {
+  for (const id of [...ROSTER.map((d) => d.id), 'menu', 'fight']) {
+    const t = TRACKS[id];
+    assert.ok(t, id);
+    for (const drum of [t.kick, t.snare, t.hat]) assert.equal(drum.length, 16, id);
+    for (const line of [t.bass, t.lead]) {
+      assert.equal(line.length, 32, id);
+      assert.ok(line.every((n) => n === null || Number.isFinite(n)), id);
+    }
+  }
 });
