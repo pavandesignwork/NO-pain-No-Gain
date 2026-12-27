@@ -11,7 +11,7 @@ const send = (data) => link?.send(data);
 const sendMove = () => send({ type: 'move', ...input });
 
 const PROBLEMS = {
-  full: 'This game already has 2 players',
+  full: 'This game already has 4 players',
   gone: 'Game not found. Scan the code on the screen again.',
   retry: 'Reconnecting…',
 };

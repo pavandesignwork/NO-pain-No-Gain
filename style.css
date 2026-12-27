@@ -3,13 +3,41 @@
 html, body { height: 100%; overflow: hidden; background: #0b0a12; color: #fff;
   font: 16px/1.4 system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-#hud { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 12px; }
-.card { width: min(46%, 340px); text-shadow: 0 1px 3px #000; }
-.card.right { text-align: right; }
-.card.right .bar i { margin-left: auto; }
-.bar { height: 8px; background: #0009; border-radius: 4px; margin-top: 4px; overflow: hidden; }
-.bar i { display: block; height: 100%; width: 0; }
-.hp { height: 16px; } .hp i { background: #ef4444; } .st i { background: #38bdf8; } .gain i { background: #facc15; }
+#hud { position: fixed; inset: 0; pointer-events: none; font-family: Michroma, system-ui, sans-serif; }
+.plate { position: absolute; display: flex; align-items: flex-start; width: min(42%, 470px); padding: 4px 26px 6px 0;
+  background: linear-gradient(90deg, #000 45%, #000d 75%, #0000); }
+.plate.right { flex-direction: row-reverse; right: 0; text-align: right; padding: 4px 0 6px 26px; background: linear-gradient(270deg, #000 45%, #000d 75%, #0000); }
+.p0, .p2 { left: 0; } .p0, .p1 { top: 10px; } .p2, .p3 { bottom: 14px; }
+.figure { width: clamp(34px, 5vw, 60px); flex: none; padding: 0 6px; }
+.figure svg { width: 100%; display: block; fill: #1e9bff; }
+.info { flex: 1; min-width: 0; }
+.name { font-size: clamp(11px, 1.7vw, 22px); letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row { display: flex; align-items: center; gap: 8px; margin-top: 3px; }
+.right .row { flex-direction: row-reverse; }
+.tag { font-size: 11px; font-style: italic; font-weight: 700; color: var(--c); min-width: 34px; }
+.bar { flex: 1; height: 7px; background: #ffffff1f; transform: skewX(-30deg); overflow: hidden; }
+.bar i { display: block; height: 100%; }
+.right .bar i { margin-left: auto; }
+.hp i { background: linear-gradient(90deg, #0b63d6, #7fd4ff); } .st { height: 3px; } .st i { background: #4ade80; }
+.bolts { display: inline-flex; gap: 3px; margin-top: 5px; padding: 3px 8px; background: #2a2b31; border-radius: 3px; }
+.bolts i { width: 14px; height: 14px; background: #60636d; clip-path: polygon(55% 0, 15% 58%, 45% 58%, 35% 100%, 85% 38%, 55% 38%, 75% 0); }
+.bolts i.lit { background: #ffe11a; }
+.plate.out { opacity: .35; }
+#left { position: absolute; left: 0; top: 46%; padding: 6px 34px 8px 22px; text-align: center; font-size: 15px;
+  background: linear-gradient(90deg, #2b2fb8, #4a53e0); border-radius: 0 14px 14px 0; }
+#left b { display: block; font-size: 34px; line-height: 1.1; }
+#clock { position: absolute; right: 18px; bottom: 112px; font-size: clamp(16px, 3vw, 34px); text-shadow: 0 0 4px #000, 0 2px 0 #000; }
+#hud[data-n="2"] #clock { bottom: 18px; }
+/* Narrow or touch screens: keep the lower half clear for the buttons. */
+@media (pointer: coarse), (max-width: 700px) {
+  .plate { width: 50%; padding-right: 4px; }
+  .plate.right { padding-left: 4px; }
+  .p2, .p3 { bottom: auto; top: 92px; }
+  .bolts i { width: 9px; height: 10px; }
+  #left { top: 180px; padding: 3px 12px; font-size: 11px; } #left b { font-size: 20px; }
+  #clock, #hud[data-n="2"] #clock { top: 184px; bottom: auto; }
+}
+
 #banner { position: fixed; top: 24%; width: 100%; text-align: center; font-size: clamp(32px, 9vw, 84px);
   font-weight: 900; font-style: italic; color: #facc15; text-shadow: 0 4px 0 #7c2d12, 0 0 20px #000; pointer-events: none; }
 #prompt { position: fixed; bottom: 18px; width: 100%; text-align: center; font-weight: 800; font-size: 20px;
@@ -36,3 +64,10 @@ kbd { background: #334155; border-radius: 4px; padding: 0 5px; }
 #qr { width: 170px; height: 170px; background: #fff; border-radius: 8px; }
 #joinurl { font-size: 13px; color: #94a3b8; user-select: text; -webkit-user-select: text; }
 #slots { color: #facc15; font-weight: 700; white-space: pre-wrap; }
+h1, #banner { font-family: Michroma, system-ui, sans-serif; }
+h1 { font-size: clamp(24px, 5.5vw, 54px); }
+#count { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; font-weight: 700; }
+#count button { width: 44px; height: 36px; background: #17152a; color: #fff; border: 2px solid #64748b; border-radius: 8px; font: 800 18px system-ui; cursor: pointer; }
+#count button.on { background: #facc15; color: #111; border-color: #facc15; }
+#count small { width: 100%; font-weight: 400; color: #94a3b8; }
+@media (pointer: coarse) { #prompt { top: 220px; } }

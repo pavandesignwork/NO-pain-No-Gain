@@ -12,7 +12,7 @@ const connect = (port, query) => {
   return ws;
 };
 
-test('relays between the screen and two phones, and turns away a third', async () => {
+test('relays between the screen and four phones, and turns away a fifth', async () => {
   const { server, wss, port } = await startServer(0);
   try {
     const screen = connect(port, 'role=screen');
@@ -24,6 +24,10 @@ test('relays between the screen and two phones, and turns away a third', async (
     const two = connect(port, `role=pad&room=${code}`);
     assert.equal((await two.next()).slot, 1);
     await screen.next();
+    for (const slot of [2, 3]) {
+      assert.equal((await connect(port, `role=pad&room=${code}`).next()).slot, slot);
+      await screen.next();
+    }
     assert.equal(await connect(port, `role=pad&room=${code}`).closed, 4002);
 
     two.send(JSON.stringify({ type: 'press', action: 'punch' }));

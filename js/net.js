@@ -3,6 +3,8 @@
 //  - directly (WebRTC, using the free PeerJS service to introduce the two
 //    sides) on static hosting such as GitHub Pages.
 
+import { MAX_FIGHTERS } from './combat.js';
+
 const PREFIX = 'nopain-nogain-';
 const PEERJS = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const QRGEN = 'https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js';
@@ -66,7 +68,7 @@ export function hostScreen(on) {
   async function direct() {
     try { await Promise.all([loadScript(PEERJS), loadScript(QRGEN)]); } catch { return; }
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000);
-    const conns = [null, null];
+    const conns = Array(MAX_FIGHTERS).fill(null);
     const peer = newPeer(PREFIX + code);
     send = (slot, data) => conns[slot]?.open && conns[slot].send(data);
     peer.on('open', () => {

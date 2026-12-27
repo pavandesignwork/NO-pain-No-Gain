@@ -22,7 +22,7 @@ Then open http://localhost:8000 on the computer that drives the big screen.
 2. Scan the QR code on the game screen with each phone.
 3. Pick a wrestler on the phone and press **Start match**.
 
-One phone plays against the computer; two phones play against each other. If a phone drops out mid-match, the computer takes over until it rejoins.
+Up to four phones fight in a free-for-all: a 3-count eliminates a fighter, hitting the pinner breaks up a pin, and the last one standing wins. On the screen, choose 2, 3 or 4 fighters; the computer fills empty places. If a phone drops out mid-match, the computer takes over until it rejoins.
 
 If a phone can't load the page, allow Node.js through the computer's firewall. Some guest or public Wi-Fi networks stop devices from reaching each other; a phone hotspot works instead.
 
@@ -65,5 +65,5 @@ npm test
 - [x] Prototype: ring, three wrestlers, strikes, grab, block, stamina, pins, finishers, computer opponent
 - [ ] Directional grapples, counters, rope throws, submissions, body-part damage
 - [ ] Entrances, slow motion, commentary, music
-- [x] 2-player with phones as controllers
+- [x] Up to 4 players with phones as controllers, free-for-all
 - [ ] Career mode, create-a-wrestler

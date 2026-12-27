@@ -21,16 +21,38 @@ export const MOVES = {
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export function createFighter(def, x) {
-  return { def, x, z: 0, yaw: x < 0 ? Math.PI / 2 : -Math.PI / 2,
+export const MAX_FIGHTERS = 4;
+const STARTS = {
+  2: [[-2.2, 0], [2.2, 0]],
+  3: [[-2.4, 0.8], [2.4, 0.8], [0, -2.2]],
+  4: [[-2.4, -2], [2.4, 2], [2.4, -2], [-2.4, 2]],
+};
+
+export function createFighter(def, x, z = 0) {
+  return { def, x, z, yaw: Math.atan2(-x, -z), out: false,
+    pain: { head: 0, body: 0, legs: 0 },
     hp: 100, stamina: 100, gain: 0, state: 'idle', t: 0, duration: 0,
     move: null, landed: false, blocking: false, walking: false, escape: 0 };
 }
 
-export function createMatch(defA, defB) {
-  return { fighters: [createFighter(defA, -2.2), createFighter(defB, 2.2)],
+export function createMatch(...defs) {
+  return { fighters: defs.map((def, i) => createFighter(def, ...STARTS[defs.length][i])),
     pin: null, winner: null, events: [], time: 0 };
 }
+
+// The closest opponent still in the match that passes the test, or null.
+export function nearest(match, i, test = () => true) {
+  const me = match.fighters[i];
+  let best = null;
+  for (const f of match.fighters) {
+    if (f === me || f.out || !test(f)) continue;
+    if (!best || distance(me, f) < distance(me, best)) best = f;
+  }
+  return best;
+}
+
+const onFeet = (f) => f.state !== 'down' && f.state !== 'getup' && f.state !== 'pinned';
+const PART = { punch: 'head', kick: 'legs', grab: 'body', finisher: 'body' };
 
 function setState(f, state, duration = 0) {
   f.state = state; f.t = 0; f.duration = duration; f.blocking = false; f.walking = false;
@@ -52,9 +74,10 @@ function startMove(match, i, name) {
 }
 
 function land(match, i) {
-  const a = match.fighters[i], b = match.fighters[1 - i], m = MOVES[a.move];
-  const facing = Math.sin(a.yaw) * (b.x - a.x) + Math.cos(a.yaw) * (b.z - a.z);
-  if (distance(a, b) > m.range || facing < 0 || b.state === 'down' || b.state === 'getup') {
+  const a = match.fighters[i], m = MOVES[a.move];
+  const b = nearest(match, i, (f) => onFeet(f) && distance(a, f) <= m.range
+    && Math.sin(a.yaw) * (f.x - a.x) + Math.cos(a.yaw) * (f.z - a.z) >= 0);
+  if (!b) {
     match.events.push({ type: 'miss', who: i, move: a.move });
     return;
   }
@@ -65,11 +88,18 @@ function land(match, i) {
     b.stamina = Math.max(0, b.stamina - m.damage);
   }
   b.hp = Math.max(0, b.hp - damage);
+  b.pain[PART[a.move]] += damage;
   // Pain becomes Gain: getting hit charges the meter faster than hitting does.
   b.gain = Math.min(100, b.gain + damage * 1.6);
   if (a.move !== 'finisher') a.gain = Math.min(100, a.gain + damage * 0.7);
-  match.events.push({ type: blocked ? 'block' : 'hit', who: i, move: a.move, damage });
+  match.events.push({ type: blocked ? 'block' : 'hit', who: i, target: match.fighters.indexOf(b), move: a.move, damage });
   if (blocked) return;
+  // Hitting the one who is covering someone saves the pinned fighter.
+  if (match.pin && match.fighters[match.pin.by] === b) {
+    setState(match.fighters[match.pin.on], 'getup', 0.6);
+    match.pin = null;
+    match.events.push({ type: 'breakup', who: i });
+  }
   if (m.knockdown || b.hp === 0) {
     setState(b, 'down', 1.4 + (100 - b.hp) / 45);
   } else {
@@ -78,38 +108,45 @@ function land(match, i) {
 }
 
 function startPin(match, i) {
-  const a = match.fighters[i], b = match.fighters[1 - i];
-  if (b.state !== 'down' || distance(a, b) > 1.8) return false;
+  if (match.pin) return false; // one referee, one count
+  const a = match.fighters[i];
+  const b = nearest(match, i, (f) => f.state === 'down' && distance(a, f) <= 1.8);
+  if (!b) return false;
   setState(a, 'pinning');
   setState(b, 'pinned');
   b.escape = 0;
   // The more hurt you are, the harder it is to kick out.
   const need = b.hp === 0 ? 40 : 3 + Math.pow(1 - b.hp / 100, 2) * 26;
-  match.pin = { by: i, t: 0, count: 0, need };
-  match.events.push({ type: 'pin', who: i });
+  match.pin = { by: i, on: match.fighters.indexOf(b), t: 0, count: 0, need };
+  match.events.push({ type: 'pin', who: i, on: match.pin.on });
   return true;
 }
 
 function updatePin(match, inputs, dt) {
-  const pin = match.pin, a = match.fighters[pin.by], b = match.fighters[1 - pin.by];
-  const input = inputs[1 - pin.by];
+  const pin = match.pin, a = match.fighters[pin.by], b = match.fighters[pin.on];
   pin.t += dt;
-  if (input.mash) b.escape += 1;
+  if (inputs[pin.on].mash) b.escape += 1;
   if (b.escape >= pin.need) {
     match.pin = null;
     setState(a, 'hurt', 0.8);
     setState(b, 'getup', 0.6);
-    match.events.push({ type: 'kickout', who: 1 - pin.by });
+    match.events.push({ type: 'kickout', who: pin.on });
     return;
   }
   const count = Math.floor(pin.t / COUNT_TIME);
-  if (count > pin.count) {
-    pin.count = count;
-    match.events.push({ type: 'count', count });
-    if (count >= 3) {
-      match.winner = pin.by;
-      match.events.push({ type: 'win', who: pin.by });
-    }
+  if (count <= pin.count) return;
+  pin.count = count;
+  match.events.push({ type: 'count', count });
+  if (count < 3) return;
+  b.out = true;
+  setState(b, 'out');
+  match.events.push({ type: 'out', who: pin.on });
+  if (match.fighters.filter((f) => !f.out).length === 1) {
+    match.winner = pin.by;
+    match.events.push({ type: 'win', who: pin.by });
+  } else {
+    match.pin = null;
+    setState(a, 'idle');
   }
 }
 
@@ -118,10 +155,12 @@ export function step(match, inputs, dt) {
   match.events = [];
   if (match.winner !== null) return match;
   match.time += dt;
-  if (match.pin) { updatePin(match, inputs, dt); return match; }
+  if (match.pin) updatePin(match, inputs, dt);
+  if (match.winner !== null) return match;
 
-  for (let i = 0; i < 2; i++) {
-    const f = match.fighters[i], other = match.fighters[1 - i], input = inputs[i];
+  for (let i = 0; i < match.fighters.length; i++) {
+    const f = match.fighters[i], input = inputs[i];
+    if (f.out) continue;
     f.t += dt;
     if (f.state === 'attack') {
       if (!f.landed && f.t >= MOVES[f.move].windup) { f.landed = true; land(match, i); }
@@ -134,10 +173,11 @@ export function step(match, inputs, dt) {
     }
 
     if (f.state !== 'idle') continue;
-    if (other.state !== 'down') f.yaw = Math.atan2(other.x - f.x, other.z - f.z);
+    const foe = nearest(match, i, onFeet);
+    if (foe) f.yaw = Math.atan2(foe.x - f.x, foe.z - f.z);
     f.blocking = !!input.block && f.stamina > 0;
     f.stamina = clamp(f.stamina + f.def.regen * (f.blocking ? 0.35 : 1) * dt, 0, 100);
-    if (input.action === 'pin' && startPin(match, i)) return match;
+    if (input.action === 'pin' && startPin(match, i)) continue;
     if (MOVES[input.action] && startMove(match, i, input.action)) continue;
 
     const len = Math.hypot(input.x || 0, input.z || 0);
@@ -149,12 +189,14 @@ export function step(match, inputs, dt) {
   }
 
   // Keep standing fighters apart, and everyone inside the ropes.
-  const [a, b] = match.fighters;
-  const d = distance(a, b), min = 0.85;
-  if (d < min && a.state !== 'down' && b.state !== 'down') {
+  const standing = match.fighters.filter((f) => !f.out && !['down', 'pinned', 'pinning'].includes(f.state));
+  const min = 0.85;
+  standing.forEach((a, n) => standing.slice(n + 1).forEach((b) => {
+    const d = distance(a, b);
+    if (d >= min) return;
     const nx = d ? (b.x - a.x) / d : 1, nz = d ? (b.z - a.z) / d : 0, push = (min - d) / 2;
     a.x -= nx * push; a.z -= nz * push; b.x += nx * push; b.z += nz * push;
-  }
+  }));
   for (const f of match.fighters) { f.x = clamp(f.x, -RING, RING); f.z = clamp(f.z, -RING, RING); }
   return match;
 }

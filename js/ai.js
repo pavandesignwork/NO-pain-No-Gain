@@ -1,12 +1,16 @@
 // Computer opponent: picks a plan a few times a second and sticks to it.
-import { distance, MOVES } from './combat.js';
+import { distance, nearest, MOVES } from './combat.js';
 
 export function createAI(rng = Math.random) {
   return { rng, wait: 0.6, plan: { x: 0, z: 0, block: false }, mashWait: 0 };
 }
 
 export function think(ai, match, i, dt) {
-  const me = match.fighters[i], foe = match.fighters[1 - i];
+  const me = match.fighters[i];
+  // Break up someone else's pin first; otherwise go for whoever is standing closest.
+  const pin = match.pin;
+  const foe = (pin && pin.by !== i && pin.on !== i && match.fighters[pin.by])
+    || nearest(match, i, (f) => f.state !== 'down' && f.state !== 'pinned') || nearest(match, i) || me;
   let action = null, mash = false;
 
   ai.mashWait -= dt;

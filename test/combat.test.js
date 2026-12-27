@@ -69,3 +69,35 @@ test('computer vs computer matches finish inside the ropes', () => {
   console.log('match seconds: min', Math.min(...lengths).toFixed(0), 'max', Math.max(...lengths).toFixed(0),
     'avg', (lengths.reduce((a, b) => a + b) / lengths.length).toFixed(0));
 });
+
+test('three or four computer fighters: eliminations until one is left', () => {
+  let seed = 11;
+  const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let n = 0; n < 40; n++) {
+    const size = 3 + (n % 2);
+    const m = createMatch(...Array.from({ length: size }, (_, i) => ROSTER[(n + i) % 3]));
+    const ais = m.fighters.map(() => createAI(rng));
+    let outs = 0;
+    while (m.winner === null && m.time < 900) {
+      step(m, ais.map((ai, i) => think(ai, m, i, DT)), DT);
+      outs += m.events.filter((e) => e.type === 'out').length;
+      for (const f of m.fighters) assert.ok(Number.isFinite(f.x) && Math.abs(f.x) <= RING && Math.abs(f.z) <= RING);
+    }
+    assert.notEqual(m.winner, null, `match ${n} never ended`);
+    assert.equal(outs, size - 1);
+    assert.equal(m.fighters[m.winner].out, false);
+  }
+});
+
+test('hitting the pinner breaks up the pin', () => {
+  const m = createMatch(ROSTER[2], ROSTER[2], ROSTER[2]);
+  const [a, b, c] = m.fighters;
+  Object.assign(a, { x: 0, z: 0 });
+  Object.assign(b, { x: 1, z: 0, hp: 0, state: 'down', duration: 9 });
+  Object.assign(c, { x: -1, z: 0 });
+  step(m, [{ ...idle, action: 'pin' }, idle, idle], DT);
+  step(m, [idle, idle, { ...idle, action: 'punch' }], DT);
+  for (let t = 0; t < 4; t += DT) step(m, [idle, idle, idle], DT);
+  assert.equal(m.pin, null);
+  assert.equal(b.out, false);
+});

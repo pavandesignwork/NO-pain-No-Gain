@@ -6,11 +6,13 @@ import { randomInt } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
+import { MAX_FIGHTERS } from './js/combat.js';
 
 const FILES = new Map([
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/style.css', 'style.css'],
   ['/controller.html', 'controller.html'], ['/js/main.js', 'js/main.js'],
   ['/js/combat.js', 'js/combat.js'], ['/js/ai.js', 'js/ai.js'], ['/js/controller.js', 'js/controller.js'], ['/js/net.js', 'js/net.js'],
+  ['/js/arena.js', 'js/arena.js'], ['/js/models.js', 'js/models.js'],
 ]);
 const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript' };
 
@@ -61,7 +63,7 @@ export function startServer(port = Number(process.env.PORT) || 8000) {
     if (url.searchParams.get('role') === 'screen') {
       let code;
       do code = String(randomInt(100000, 1000000)); while (rooms.has(code));
-      const room = { screen: ws, pads: [null, null] };
+      const room = { screen: ws, pads: Array(MAX_FIGHTERS).fill(null) };
       rooms.set(code, room);
       send(ws, { type: 'room', code, url: joinUrl(req, code) });
       ws.on('message', (raw) => {
