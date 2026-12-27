@@ -47,7 +47,7 @@ export function startServer(port = Number(process.env.PORT) || 8000) {
   function joinUrl(req, code) {
     let host = req.headers.host;
     if (/^(localhost|127\.|\[::1\])/.test(host)) host = `${lanAddress()}:${server.address().port}`;
-    const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+    const proto = req.headers['x-forwarded-proto']?.split(',')[0] === 'https' ? 'https' : 'http';
     return `${proto}://${host}/controller.html?room=${code}`;
   }
 
@@ -60,7 +60,7 @@ export function startServer(port = Number(process.env.PORT) || 8000) {
 
     if (url.searchParams.get('role') === 'screen') {
       let code;
-      do code = String(randomInt(1000, 10000)); while (rooms.has(code));
+      do code = String(randomInt(100000, 1000000)); while (rooms.has(code));
       const room = { screen: ws, pads: [null, null] };
       rooms.set(code, room);
       send(ws, { type: 'room', code, url: joinUrl(req, code) });

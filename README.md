@@ -36,6 +36,16 @@ If a phone can't load the page, allow Node.js through the computer's firewall. S
 
 Touch screens get on-screen buttons.
 
+## Put it online (Render)
+
+No computer setup needed to play: open one link on the big screen and scan the QR code. Phones can be on any network.
+
+1. Open https://render.com/deploy?repo=https://github.com/pavandesignwork/NO-pain-No-Gain
+2. Sign in with GitHub and approve the deploy. `render.yaml` holds the settings.
+3. When it finishes, open the `onrender.com` address Render shows.
+
+On the free plan the site sleeps after 15 minutes without traffic and takes about a minute to wake up.
+
 ## Test
 
 ```bash

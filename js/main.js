@@ -212,6 +212,7 @@ function connectScreen() {
       $('join').hidden = false;
       $('qr').src = '/qr?text=' + encodeURIComponent(m.url);
       $('joinurl').textContent = m.url;
+      $('wifi').hidden = m.url.startsWith('https:'); // hosted online: any network works
     } else if (m.type === 'join') {
       pads[m.slot] = newPad();
     } else if (m.type === 'leave') {

@@ -38,6 +38,18 @@ test('relays between the screen and two phones, and turns away a third', async (
   }
 });
 
+test('gives phones an https link when hosted behind a proxy', async () => {
+  const { server, wss, port } = await startServer(0);
+  try {
+    const screen = new WebSocket(`ws://localhost:${port}/?role=screen`, { headers: { host: 'game.example.com', 'x-forwarded-proto': 'https' } });
+    const message = await new Promise((r) => screen.once('message', (raw) => r(JSON.parse(raw))));
+    assert.equal(message.url, `https://game.example.com/controller.html?room=${message.code}`);
+  } finally {
+    wss.clients.forEach((c) => c.terminate());
+    server.close();
+  }
+});
+
 test('serves only the game files', async () => {
   const { server, port } = await startServer(0);
   try {
