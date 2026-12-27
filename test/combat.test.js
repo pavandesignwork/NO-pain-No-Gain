@@ -101,3 +101,49 @@ test('hitting the pinner breaks up the pin', () => {
   assert.equal(m.pin, null);
   assert.equal(b.out, false);
 });
+
+test('a slam beside the table puts the victim through it for extra damage', () => {
+  const m = close();
+  Object.assign(m.props[0], { x: 1.4, z: 0 });
+  step(m, [{ ...idle, action: 'grab' }, idle], DT);
+  run(m, idle, idle, 0.5);
+  assert.equal(m.fighters[1].hp, 100 - 15 - 14);
+  assert.ok(m.props[0].broken > 0);
+  run(m, idle, idle, 15);
+  assert.equal(m.props[0].broken, 0);
+});
+
+test('the ladder can be picked up, swung, and breaks after three hits', () => {
+  const m = createMatch(ROSTER[2], ROSTER[2]);
+  const [a, b] = m.fighters, ladder = m.props[1];
+  Object.assign(a, { x: ladder.x, z: ladder.z });
+  step(m, [{ ...idle, action: 'grab' }, idle], DT);
+  assert.equal(ladder.holder, 0);
+  for (let hit = 1; hit <= 3; hit++) {
+    run(m, idle, idle, 1);
+    Object.assign(a, { x: 0, z: 0, state: 'idle', stamina: 100 });
+    Object.assign(b, { x: 1.8, z: 0, state: 'idle' });
+    step(m, [{ ...idle, action: 'punch' }, idle], DT);
+    run(m, idle, idle, 0.5);
+    assert.equal(b.hp, 100 - 17 * hit);
+  }
+  assert.ok(ladder.broken > 0);
+  assert.equal(ladder.holder, null);
+});
+
+test('computer fighters use both the ladder and the table', () => {
+  let seed = 3;
+  const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const seen = {};
+  for (let n = 0; n < 40; n++) {
+    const m = createMatch(ROSTER[n % 3], ROSTER[(n + 1) % 3], ROSTER[(n + 2) % 3]);
+    const ais = m.fighters.map(() => createAI(rng));
+    while (m.winner === null && m.time < 900) {
+      step(m, ais.map((ai, i) => think(ai, m, i, DT)), DT);
+      for (const e of m.events) seen[e.type] = (seen[e.type] || 0) + 1;
+    }
+    assert.notEqual(m.winner, null);
+  }
+  console.log('pickups', seen.pickup, 'table slams', seen.table);
+  assert.ok(seen.pickup > 0 && seen.table > 0);
+});

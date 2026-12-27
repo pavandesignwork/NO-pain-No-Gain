@@ -1,5 +1,5 @@
 // Computer opponent: picks a plan a few times a second and sticks to it.
-import { distance, nearest, MOVES } from './combat.js';
+import { distance, nearest, heldBy, ladderInReach, tableNear, MOVES } from './combat.js';
 
 export function createAI(rng = Math.random) {
   return { rng, wait: 0.6, plan: { x: 0, z: 0, block: false }, mashWait: 0 };
@@ -36,8 +36,18 @@ export function think(ai, match, i, dt) {
       if (d <= MOVES.finisher.range - 0.15) action = 'finisher'; else ai.plan = toward;
     } else if (me.stamina < 20) {
       ai.plan = away;
+    } else if (heldBy(match, i)) {
+      if (d <= MOVES.swing.range - 0.3) action = 'punch'; else ai.plan = toward;
+    } else if (d > 2.2 && ladderInReach(match, me)) {
+      action = 'grab';
+    } else if (d <= MOVES.grab.range && tableNear(match, foe) && r < 0.8) {
+      action = 'grab';
     } else if (d > 1.6) {
-      ai.plan = toward;
+      const ladder = match.props.find((p) => p.type === 'ladder' && !p.broken && p.holder === null);
+      const fetch = ladder && distance(me, ladder) < 3 && d > 2.5 && r < 0.5;
+      ai.plan = fetch
+        ? { x: (ladder.x - me.x) / (distance(me, ladder) || 1), z: (ladder.z - me.z) / (distance(me, ladder) || 1), block: false }
+        : toward;
     } else if (r < 0.34) action = 'punch';
     else if (r < 0.52) action = 'kick';
     else if (r < (foe.blocking ? 0.9 : 0.66)) { action = d <= MOVES.grab.range ? 'grab' : 'kick'; }

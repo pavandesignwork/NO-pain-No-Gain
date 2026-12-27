@@ -106,3 +106,22 @@ export function buildArena(scene) {
     for (const m of [shirts, heads, arms]) m.instanceMatrix.needsUpdate = true;
   };
 }
+
+export function createPropModel(type) {
+  const group = new THREE.Group();
+  if (type === 'table') {
+    // Two halves, so it can fold in the middle when somebody lands on it.
+    group.userData.halves = [-1, 1].map((side) => {
+      const half = new THREE.Group();
+      half.position.set(side * 0.8, 0, 0);
+      group.add(half);
+      mesh(half, box(0.8, 0.09, 0.85), 0x6b3f22, -side * 0.4, 0.62, 0);
+      for (const z of [-0.34, 0.34]) mesh(half, box(0.06, 0.6, 0.06), 0x22242a, -side * 0.1, 0.3, z, { metalness: 0.7 });
+      return half;
+    });
+  } else {
+    for (const x of [-0.28, 0.28]) mesh(group, box(0.07, 2, 0.07), 0xb8bec9, x, 0, 0, { metalness: 0.7, roughness: 0.4 });
+    for (let y = -0.8; y <= 0.81; y += 0.32) mesh(group, box(0.56, 0.05, 0.09), 0x9aa0ab, 0, y, 0, { metalness: 0.7 });
+  }
+  return group;
+}

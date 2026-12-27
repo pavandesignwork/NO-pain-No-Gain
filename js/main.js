@@ -1,9 +1,9 @@
 // Rendering, input, sound and HUD. The rules live in combat.js.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { ROSTER, MOVES, MAX_FIGHTERS, createMatch, step, distance, nearest } from './combat.js';
+import { ROSTER, MOVES, MAX_FIGHTERS, createMatch, step, distance, nearest, heldBy, ladderInReach, tableNear } from './combat.js';
 import { createAI, think } from './ai.js';
 import { hostScreen } from './net.js';
-import { buildArena, mesh } from './arena.js';
+import { buildArena, mesh, createPropModel } from './arena.js';
 import { createModel, createReferee, LOOKS } from './models.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +29,38 @@ const referee = createReferee();
 referee.root.position.set(-3.5, 0, -3);
 scene.add(referee.root);
 
+const propModels = { table: createPropModel('table'), ladder: createPropModel('ladder') };
+for (const model of Object.values(propModels)) { model.visible = false; scene.add(model); }
+
+function drawProps(dt) {
+  for (const item of match.props) {
+    const model = propModels[item.type];
+    // A broken table stays folded on the mat for a couple of seconds, then is cleared away.
+    model.visible = !item.broken || (item.type === 'table' && item.broken > 11);
+    if (item.type === 'table') {
+      model.position.set(item.x, 0, item.z);
+      model.userData.halves.forEach((half, n) => {
+        const fold = item.broken ? (n ? 0.7 : -0.7) : 0;
+        half.rotation.z += (fold - half.rotation.z) * Math.min(1, dt * 14);
+      });
+    } else if (item.holder === null) {
+      model.position.set(item.x, 0.06, item.z);
+      model.rotation.set(-Math.PI / 2, 0, item.yaw, 'YXZ');
+    } else {
+      // Carried across the chest; a swing whips it round from the side.
+      const f = match.fighters[item.holder];
+      let turn = 0;
+      if (f.state === 'attack' && f.move === 'swing') {
+        const k = THREE.MathUtils.clamp((f.t - MOVES.swing.windup * 0.7) / 0.2, 0, 1);
+        turn = 1.5 - k * 2.6;
+      }
+      const yaw = f.yaw + turn;
+      model.position.set(f.x + Math.sin(yaw) * 0.65, 1.35 * f.def.size, f.z + Math.cos(yaw) * 0.65);
+      model.rotation.set(0, yaw, Math.PI / 2, 'YXZ');
+    }
+  }
+}
+
 // Target joint angles for the fighter's state; the model eases toward them.
 function pose(model, f, match, i, time, dt) {
   const p = { tilt: 0, lift: 0, lean: 0.12, twist: 0, al: -0.7, ar: -0.7, el: -1.5, er: -1.5, ll: -0.12, lr: 0.12, kl: 0.18, kr: 0.18 };
@@ -46,6 +78,9 @@ function pose(model, f, match, i, time, dt) {
       ? { al: -3, ar: -3, el: 0, er: 0, lift: Math.sin((f.t / windup) * Math.PI) * 1.1 }
       : { al: -0.8, ar: -0.8, el: 0, er: 0, lean: 0.9, kl: 0.8, kr: 0.8, ll: -0.6, lr: -0.6 });
   }
+  if (heldBy(match, i)) Object.assign(p, { al: -1.4, ar: -1.4, el: -0.5, er: -0.5 });
+  if (f.state === 'lift') Object.assign(p, { lean: 0.9, al: -0.6, ar: -0.6, el: 0, er: 0, kl: 1, kr: 1, ll: -0.6, lr: -0.6 });
+  if (f.state === 'attack' && f.move === 'swing') Object.assign(p, { al: -1.6, ar: -1.6, el: -0.2, er: -0.2, twist: f.t < MOVES.swing.windup ? 0.7 : -0.6 });
   if (f.state === 'hurt') Object.assign(p, { lean: -0.45, al: 0.3, ar: 0.3, el: -0.6, er: -0.6 });
   if (f.state === 'down' || f.state === 'pinned') Object.assign(p, { tilt: -Math.PI / 2, lift: 0.22, al: -0.2, ar: -0.2, el: 0, er: 0, lean: 0 });
   if (f.state === 'getup') Object.assign(p, { lean: 0.8, ll: -1, lr: -0.4, kl: 1.6, kr: 1 });
@@ -166,7 +201,7 @@ function lobby() {
     const n = seats.indexOf(i);
     if (playing()) {
       if (n < 0) text = 'Match in progress. You join the next one.';
-      else text = match.fighters[n].out ? "You're out!" : promptFor(n, ['Block', 'Pin', 'Finisher']) || 'Fight!';
+      else text = match.fighters[n].out ? "You're out!" : promptFor(n, ['Block', 'Pin', 'Finisher', 'Grab']) || 'Fight!';
     }
     const state = { type: 'screen', playing: playing() && n >= 0, canStart: canStart() && !playing(), text };
     const json = JSON.stringify(state);
@@ -282,14 +317,19 @@ function inputFor(n) {
   return seats[n] === 'keys' ? playerInput() : think(ai[n], match, n, DT);
 }
 
-function promptFor(i, [space, pinKey, finishKey]) {
+function promptFor(i, keys) {
+  const [space, pinKey, finishKey] = keys;
   if (!match || match.winner !== null) return '';
   const me = match.fighters[i];
   if (me.out) return '';
   if (me.state === 'pinned') return `TAP ${space.toUpperCase()} TO KICK OUT! ${Math.min(99, Math.floor((me.escape / match.pin.need) * 100))}%`;
   if (me.state === 'down') return `Tap ${space} to get up`;
+  const grabKey = keys[3];
   if (!match.pin && nearest(match, i, (f) => f.state === 'down' && distance(me, f) <= 1.8)) return `Press ${pinKey} to pin`;
   if (me.gain >= 100) return `GAIN FULL! Get close and press ${finishKey} for ${me.def.finisher}`;
+  if (heldBy(match, i)) return `Press ${keys[4] || 'Punch'} to swing the ladder`;
+  if (ladderInReach(match, me)) return `Press ${grabKey} to pick up the ladder`;
+  if (nearest(match, i, (f) => distance(me, f) <= MOVES.grab.range && tableNear(match, f))) return `Press ${grabKey} to slam them through the table!`;
   return '';
 }
 
@@ -305,6 +345,9 @@ function react(event) {
   } else if (event.type === 'block') tone(300, 0.08, 'square', 0.08);
   else if (event.type === 'swing' && event.move === 'finisher') tone(200, 0.45, 'triangle', 0.2, 5);
   else if (event.type === 'count') { banner(String(event.count), 0.8); tone(520, 0.18, 'square', 0.15, 1); hype = 1; }
+  else if (event.type === 'table') { banner('THROUGH THE TABLE!', 1.6); shake = 0.5; hype = 1; }
+  else if (event.type === 'break') { tone(120, 0.5, 'sawtooth', 0.3, 0.2); tone(700, 0.2, 'square', 0.12, 0.3); }
+  else if (event.type === 'pickup') tone(420, 0.1, 'triangle', 0.15, 1.5);
   else if (event.type === 'kickout') banner('KICK OUT!', 1.2);
   else if (event.type === 'breakup') banner('BROKEN UP!', 1);
   else if (event.type === 'pin') match.covering[event.who] = event.on;
@@ -338,7 +381,7 @@ function updateHud() {
   const t = Math.floor(match.time);
   setText($('clock'), `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
   // Phone players read their hints on their own phone.
-  const keys = $('touch').hidden ? ['Space', 'P', 'I'] : ['Block', 'Pin', 'Finisher'];
+  const keys = $('touch').hidden ? ['Space', 'P', 'I', 'L', 'J'] : ['Block', 'Pin', 'Finisher', 'Grab'];
   const text = seats[0] === 'keys' ? promptFor(0, keys) : '';
   if ($('prompt').textContent !== text) $('prompt').textContent = text;
 }
@@ -400,6 +443,7 @@ function frame(now) {
       }
     }
     match.fighters.forEach((f, i) => pose(models[i], f, match, i, time, dt));
+    drawProps(dt);
     updateHud();
     if (playing()) lobby();
     const alive = match.fighters.filter((f) => !f.out);

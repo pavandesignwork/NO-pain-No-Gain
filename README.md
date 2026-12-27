@@ -54,6 +54,13 @@ No computer setup needed to play: open one link on the big screen and scan the Q
 
 On the free plan the site sleeps after 15 minutes without traffic and takes about a minute to wake up.
 
+## Ladder and table
+
+- **Ladder:** press Grab next to it (with nobody in grab range) to pick it up. Punch or Kick swings it, Grab puts it down. It breaks after three landed swings, and you drop it if you're hit.
+- **Table:** grab or finish an opponent who is close to it to put them through it for extra damage.
+
+Both are replaced a little while after they break.
+
 ## Test
 
 ```bash

@@ -15,6 +15,7 @@ export const MOVES = {
   punch:    { damage: 6,  range: 1.55, windup: 0.14, recover: 0.24, cost: 8,  blockable: true },
   kick:     { damage: 10, range: 1.85, windup: 0.28, recover: 0.38, cost: 14, blockable: true },
   grab:     { damage: 15, range: 1.35, windup: 0.22, recover: 0.55, cost: 20, blockable: false, knockdown: true },
+  swing:    { damage: 17, range: 2.3,  windup: 0.34, recover: 0.46, cost: 14, blockable: true,  knockdown: true },
   finisher: { damage: 32, range: 1.7,  windup: 0.45, recover: 0.7,  cost: 0,  blockable: false, knockdown: true },
 };
 
@@ -35,9 +36,19 @@ export function createFighter(def, x, z = 0) {
     move: null, landed: false, blocking: false, walking: false, escape: 0 };
 }
 
+export const TABLE_RADIUS = 0.75;
+const TABLE_REACH = 1.8;      // slammed this close to the table, you go through it
+const TABLE_DAMAGE = 14;
+const LADDER_HITS = 3;        // landed swings before the ladder breaks
+const RESPAWN = 14;           // seconds until a broken table or ladder is replaced
+const createProps = () => [
+  { type: 'table', x: 0, z: -3, yaw: 0, broken: 0, holder: null, hits: 0 },
+  { type: 'ladder', x: -3.3, z: 2.2, yaw: 0.6, broken: 0, holder: null, hits: 0 },
+];
+
 export function createMatch(...defs) {
   return { fighters: defs.map((def, i) => createFighter(def, ...STARTS[defs.length][i])),
-    pin: null, winner: null, events: [], time: 0 };
+    props: createProps(), pin: null, winner: null, events: [], time: 0 };
 }
 
 // The closest opponent still in the match that passes the test, or null.
@@ -52,14 +63,50 @@ export function nearest(match, i, test = () => true) {
 }
 
 const onFeet = (f) => f.state !== 'down' && f.state !== 'getup' && f.state !== 'pinned';
-const PART = { punch: 'head', kick: 'legs', grab: 'body', finisher: 'body' };
+const PART = { punch: 'head', kick: 'legs', grab: 'body', finisher: 'body', swing: 'head' };
+
+export const heldBy = (match, i) => match.props.find((p) => p.holder === i) || null;
+export const ladderInReach = (match, f) => match.props.find((p) => p.type === 'ladder' && !p.broken && p.holder === null && distance(p, f) <= 1.3) || null;
+export const tableNear = (match, f) => match.props.find((p) => p.type === 'table' && !p.broken && distance(p, f) <= TABLE_REACH) || null;
+
+function drop(match, i) {
+  const item = heldBy(match, i);
+  if (!item) return;
+  const f = match.fighters[i];
+  item.holder = null;
+  item.x = clamp(f.x + Math.sin(f.yaw) * 0.8, -RING + 0.5, RING - 0.5);
+  item.z = clamp(f.z + Math.cos(f.yaw) * 0.8, -RING + 0.5, RING - 0.5);
+  item.yaw = f.yaw + Math.PI / 2;
+}
+
+function breakProp(match, item) {
+  item.broken = RESPAWN;
+  item.holder = null;
+  match.events.push({ type: 'break', prop: item.type });
+}
 
 function setState(f, state, duration = 0) {
   f.state = state; f.t = 0; f.duration = duration; f.blocking = false; f.walking = false;
 }
 
 function startMove(match, i, name) {
-  const f = match.fighters[i], m = MOVES[name];
+  const f = match.fighters[i];
+  const item = heldBy(match, i);
+  if (item) {
+    // With a ladder in your hands, strikes swing it and Grab puts it down.
+    if (name === 'punch' || name === 'kick') name = 'swing';
+    else if (name === 'grab') { drop(match, i); return true; }
+    else drop(match, i);
+  } else if (name === 'grab' && !nearest(match, i, (o) => onFeet(o) && distance(f, o) <= MOVES.grab.range)) {
+    const ladder = ladderInReach(match, f);
+    if (ladder) {
+      ladder.holder = i;
+      setState(f, 'lift', 0.35);
+      match.events.push({ type: 'pickup', who: i });
+      return true;
+    }
+  }
+  const m = MOVES[name];
   if (name === 'finisher') {
     if (f.gain < 100) return false;
     f.gain = 0;
@@ -92,8 +139,23 @@ function land(match, i) {
   // Pain becomes Gain: getting hit charges the meter faster than hitting does.
   b.gain = Math.min(100, b.gain + damage * 1.6);
   if (a.move !== 'finisher') a.gain = Math.min(100, a.gain + damage * 0.7);
-  match.events.push({ type: blocked ? 'block' : 'hit', who: i, target: match.fighters.indexOf(b), move: a.move, damage });
+  const target = match.fighters.indexOf(b);
+  match.events.push({ type: blocked ? 'block' : 'hit', who: i, target, move: a.move, damage });
   if (blocked) return;
+  drop(match, target);
+  if (a.move === 'swing') {
+    const item = heldBy(match, i);
+    if (item && ++item.hits >= LADDER_HITS) breakProp(match, item);
+  }
+  const table = (a.move === 'grab' || a.move === 'finisher') && tableNear(match, b);
+  if (table) {
+    b.hp = Math.max(0, b.hp - TABLE_DAMAGE);
+    b.pain.body += TABLE_DAMAGE;
+    b.gain = Math.min(100, b.gain + TABLE_DAMAGE);
+    b.x = table.x; b.z = table.z;
+    breakProp(match, table);
+    match.events.push({ type: 'table', who: i, target });
+  }
   // Hitting the one who is covering someone saves the pinned fighter.
   if (match.pin && match.fighters[match.pin.by] === b) {
     setState(match.fighters[match.pin.on], 'getup', 0.6);
@@ -112,6 +174,7 @@ function startPin(match, i) {
   const a = match.fighters[i];
   const b = nearest(match, i, (f) => f.state === 'down' && distance(a, f) <= 1.8);
   if (!b) return false;
+  drop(match, i);
   setState(a, 'pinning');
   setState(b, 'pinned');
   b.escape = 0;
@@ -158,6 +221,12 @@ export function step(match, inputs, dt) {
   if (match.pin) updatePin(match, inputs, dt);
   if (match.winner !== null) return match;
 
+  for (const item of match.props) {
+    if (item.broken && (item.broken -= dt) <= 0) {
+      Object.assign(item, createProps().find((p) => p.type === item.type));
+    }
+  }
+
   for (let i = 0; i < match.fighters.length; i++) {
     const f = match.fighters[i], input = inputs[i];
     if (f.out) continue;
@@ -165,7 +234,7 @@ export function step(match, inputs, dt) {
     if (f.state === 'attack') {
       if (!f.landed && f.t >= MOVES[f.move].windup) { f.landed = true; land(match, i); }
       if (f.state === 'attack' && f.t >= f.duration) setState(f, 'idle');
-    } else if (f.state === 'hurt' || f.state === 'getup') {
+    } else if (f.state === 'hurt' || f.state === 'getup' || f.state === 'lift') {
       if (f.t >= f.duration) setState(f, 'idle');
     } else if (f.state === 'down') {
       if (input.mash) f.t += 0.07;
@@ -183,8 +252,9 @@ export function step(match, inputs, dt) {
     const len = Math.hypot(input.x || 0, input.z || 0);
     f.walking = len > 0 && !f.blocking;
     if (f.walking) {
-      f.x += (input.x / len) * f.def.speed * dt;
-      f.z += (input.z / len) * f.def.speed * dt;
+      const speed = f.def.speed * (heldBy(match, i) ? 0.7 : 1);
+      f.x += (input.x / len) * speed * dt;
+      f.z += (input.z / len) * speed * dt;
     }
   }
 
@@ -197,6 +267,16 @@ export function step(match, inputs, dt) {
     const nx = d ? (b.x - a.x) / d : 1, nz = d ? (b.z - a.z) / d : 0, push = (min - d) / 2;
     a.x -= nx * push; a.z -= nz * push; b.x += nx * push; b.z += nz * push;
   }));
+  // You can't walk through a table.
+  for (const table of match.props) {
+    if (table.type !== 'table' || table.broken) continue;
+    for (const f of standing) {
+      const d = distance(f, table);
+      if (f.out || d >= TABLE_RADIUS || f.state === 'down') continue;
+      f.x = table.x + (d ? (f.x - table.x) / d : 0) * TABLE_RADIUS;
+      f.z = table.z + (d ? (f.z - table.z) / d : 1) * TABLE_RADIUS;
+    }
+  }
   for (const f of match.fighters) { f.x = clamp(f.x, -RING, RING); f.z = clamp(f.z, -RING, RING); }
   return match;
 }
