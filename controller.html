@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>No Pain No Gain controller</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; overflow: hidden; background: #0b0a12; color: #fff; font: 16px system-ui, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  body { display: flex; flex-direction: column; padding: 8px; gap: 8px; }
+  header { text-align: center; font-weight: 800; }
+  #status { color: #facc15; min-height: 1.3em; }
+  button { font: 800 18px system-ui; color: #fff; background: #27243f; border: 2px solid #ffffff55; border-radius: 14px; touch-action: none; }
+  button:active, button.on { background: #6d67a8; }
+  #lobby { flex: 1; display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+  #roster { display: flex; flex-direction: column; gap: 10px; }
+  #roster button, #go { padding: 16px; }
+  #roster button.on { border-color: #facc15; }
+  #go { background: #b45309; } #go:disabled { opacity: .4; }
+  #play { flex: 1; display: flex; gap: 10px; min-height: 0; }
+  #stick { flex: 1; position: relative; border: 2px dashed #ffffff44; border-radius: 16px; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 74px; height: 74px; margin: -37px; border-radius: 50%; background: #ffffff55; pointer-events: none; }
+  #acts { flex: 1.1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); gap: 8px; }
+  .gold { border-color: #facc15; color: #facc15; }
+  @media (orientation: portrait) { #play { flex-direction: column; } }
+</style>
+</head>
+<body>
+<header><div id="who">Connecting…</div><div id="status"></div></header>
+<div id="lobby" hidden>
+  <div id="roster"></div>
+  <button id="go" disabled>Start match</button>
+</div>
+<div id="play" hidden>
+  <div id="stick" aria-label="Move"><div id="knob"></div></div>
+  <div id="acts">
+    <button data-action="punch">Punch</button><button data-action="kick">Kick</button>
+    <button data-action="grab">Grab</button><button data-block>Block</button>
+    <button data-action="finisher" class="gold">Finisher</button><button data-action="pin">Pin</button>
+  </div>
+</div>
+<script type="module" src="js/controller.js"></script>
+</body>
+</html>

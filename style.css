@@ -32,3 +32,7 @@ kbd { background: #334155; border-radius: 4px; padding: 0 5px; }
 #acts { position: fixed; right: 12px; bottom: 48px; display: grid; grid-template-columns: repeat(2, 72px); grid-auto-rows: 48px; gap: 6px; }
 #touch .gold { border-color: #facc15; color: #facc15; }
 @media (pointer: coarse) { #prompt { bottom: auto; top: 108px; font-size: 16px; } }
+#join { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; padding: 12px 18px; background: #17152a; border-radius: 12px; }
+#qr { width: 170px; height: 170px; background: #fff; border-radius: 8px; }
+#joinurl { font-size: 13px; color: #94a3b8; user-select: text; -webkit-user-select: text; }
+#slots { color: #facc15; font-weight: 700; white-space: pre-wrap; }

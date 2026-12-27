@@ -194,23 +194,108 @@ function playerInput() {
   };
 }
 
+// ---------- phones ----------
+// pads[n] is set while a phone is player n + 1. Without the game server this stays empty.
+const pads = [null, null];
+let socket = null;
+const newPad = () => ({ x: 0, z: 0, block: false, presses: [], pick: null, sent: '' });
+const tell = (slot, data) => socket?.readyState === 1 && socket.send(JSON.stringify({ to: slot, data }));
+
+function connectScreen() {
+  if (!location.protocol.startsWith('http')) return;
+  try { socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/?role=screen`); } catch { return; }
+  let welcomed = false;
+  socket.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'room') {
+      welcomed = true;
+      $('join').hidden = false;
+      $('qr').src = '/qr?text=' + encodeURIComponent(m.url);
+      $('joinurl').textContent = m.url;
+    } else if (m.type === 'join') {
+      pads[m.slot] = newPad();
+    } else if (m.type === 'leave') {
+      pads[m.slot] = null; // the computer takes over mid-match
+    } else if (m.type === 'pad' && pads[m.slot]) {
+      padMessage(pads[m.slot], m.data);
+    }
+    lobby();
+  };
+  socket.onclose = () => {
+    pads.fill(null);
+    $('join').hidden = true;
+    lobby();
+    if (welcomed) setTimeout(connectScreen, 2000);
+  };
+}
+
+const unit = (v) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
+function padMessage(pad, data) {
+  if (data.type === 'move') {
+    pad.x = unit(data.x); pad.z = unit(data.z); pad.block = !!data.block;
+  } else if (data.type === 'press' && pad.presses.length < 8) {
+    pad.presses.push(data.action);
+  } else if (data.type === 'pick') {
+    pad.pick = ROSTER.find((d) => d.id === data.id) || null;
+  } else if (data.type === 'start' && !playing() && canStart()) {
+    startFromPads();
+  }
+}
+
+const canStart = () => pads.some(Boolean) && pads.every((p) => !p || p.pick);
+const playing = () => $('menu').hidden;
+
+// Keep the lobby list and each phone's screen up to date.
+function lobby() {
+  $('slots').textContent = pads.map((p, i) => `P${i + 1}: ${p ? p.pick?.name || 'picking…' : 'waiting for phone'}`).join('   ·   ');
+  pads.forEach((pad, i) => {
+    if (!pad) return;
+    let text = pad.pick ? (canStart() ? 'Ready. Press Start.' : 'Waiting for the other player…') : 'Pick your wrestler';
+    if (playing()) text = promptFor(i, ['Block', 'Pin', 'Finisher']) || 'Fight!';
+    const state = { type: 'screen', playing: playing(), canStart: canStart(), text };
+    const json = JSON.stringify(state);
+    if (json !== pad.sent) { pad.sent = json; tell(i, state); }
+  });
+}
+
 // ---------- match flow ----------
-let match = null, ai = null, models = [], shake = 0, bannerTime = 0, overTime = 0;
+let match = null, ai = [null, null], models = [], shake = 0, bannerTime = 0, overTime = 0, hadPhone = [false, false];
 
 function banner(text, seconds = 0.9) { $('banner').textContent = text; bannerTime = seconds; }
 
-function start(def) {
+function unlockAudio() {
   try { audio ||= new AudioContext(); audio.resume(); } catch { audio = null; }
+}
+addEventListener('pointerdown', unlockAudio);
+
+const randomOther = (def) => {
   const others = ROSTER.filter((d) => d !== def);
-  match = createMatch(def, others[Math.floor(Math.random() * others.length)]);
-  ai = createAI();
+  return others[Math.floor(Math.random() * others.length)];
+};
+
+function startFromPads() {
+  const [a, b] = pads.map((p) => p?.pick);
+  start(a || randomOther(b), b || randomOther(a));
+}
+
+function start(defA, defB) {
+  unlockAudio();
+  match = createMatch(defA, defB);
+  ai = [createAI(), createAI()];
+  hadPhone = [!!pads[0], !!pads[1]];
+  pads.forEach((p) => { if (p) p.presses = []; });
   models.forEach((m) => scene.remove(m.root));
-  models = match.fighters.map((f) => createModel(f.def));
-  match.fighters.forEach((f, i) => { $('card' + i).querySelector('b').textContent = (i ? 'CPU · ' : 'YOU · ') + f.def.name; });
+  models = match.fighters.map((f, i) => {
+    const model = createModel(f.def);
+    // Coloured ring under each player, so twins can be told apart.
+    const marker = mesh(new THREE.RingGeometry(0.5, 0.62, 32).rotateX(-Math.PI / 2), i ? 0x38bdf8 : 0xf43f5e, 0, 0.015, 0, model.root);
+    marker.castShadow = false;
+    return model;
+  });
   held.clear(); pressed = []; overTime = 0;
   $('menu').hidden = true;
   $('hud').hidden = false;
-  $('touch').hidden = !matchMedia('(pointer: coarse)').matches;
+  $('touch').hidden = !!pads.some(Boolean) || !matchMedia('(pointer: coarse)').matches;
   banner('FIGHT!', 1.2);
   tone(660, 0.6, 'triangle', 0.25, 1);
 }
@@ -219,8 +304,35 @@ for (const def of ROSTER) {
   const button = document.createElement('button');
   button.style.setProperty('--c', '#' + def.color.toString(16).padStart(6, '0'));
   button.innerHTML = `<strong>${def.name}</strong>${def.style}<br><small>Finisher: ${def.finisher}</small>`;
-  button.onclick = () => { button.blur(); start(def); };
+  button.onclick = () => { button.blur(); if (!pads.some(Boolean)) start(def, randomOther(def)); };
   $('roster').append(button);
+}
+
+const isHuman = (i) => !!pads[i] || (i === 0 && !hadPhone[0] && !hadPhone[1]);
+function playerName(i) {
+  if (pads[i]) return 'P' + (i + 1);
+  return isHuman(i) ? 'YOU' : 'CPU';
+}
+
+function inputFor(i) {
+  const pad = pads[i];
+  if (pad) {
+    const action = pad.presses.find((a) => Object.values(ACTIONS).includes(a)) || null;
+    const mash = pad.presses.length > 0;
+    pad.presses = [];
+    return { x: pad.x, z: pad.z, block: pad.block, action, mash };
+  }
+  return isHuman(i) ? playerInput() : think(ai[i], match, i, DT);
+}
+
+function promptFor(i, [space, pinKey, finishKey]) {
+  if (!match || match.winner !== null) return '';
+  const me = match.fighters[i], foe = match.fighters[1 - i];
+  if (me.state === 'pinned') return `TAP ${space.toUpperCase()} TO KICK OUT! ${Math.min(99, Math.floor((me.escape / match.pin.need) * 100))}%`;
+  if (me.state === 'down') return `Tap ${space} to get up`;
+  if (foe.state === 'down' && distance(me, foe) <= 1.8) return `Press ${pinKey} to pin`;
+  if (me.gain >= 100) return `GAIN FULL! Get close and press ${finishKey} for ${me.def.finisher}`;
+  return '';
 }
 
 function react(event) {
@@ -231,12 +343,14 @@ function react(event) {
     tone(big ? 90 : 160, big ? 0.35 : 0.12, 'sawtooth', big ? 0.3 : 0.18, 0.3);
     if (event.move === 'finisher') banner(match.fighters[event.who].def.finisher.toUpperCase() + '!', 1.6);
     else if (event.move === 'grab') banner('SLAM!');
+    tell(1 - event.who, { type: 'buzz', ms: big ? 250 : 60 });
   } else if (event.type === 'block') tone(300, 0.08, 'square', 0.08);
   else if (event.type === 'swing' && event.move === 'finisher') tone(200, 0.45, 'triangle', 0.2, 5);
   else if (event.type === 'count') { banner(String(event.count), 0.8); tone(520, 0.18, 'square', 0.15, 1); hype = 1; }
   else if (event.type === 'kickout') banner('KICK OUT!', 1.2);
   else if (event.type === 'win') {
-    banner(event.who === 0 ? '3! YOU WIN!' : '3! YOU LOSE', 99);
+    const name = playerName(event.who);
+    banner(name === 'YOU' ? '3! YOU WIN!' : `3! ${name} WINS!`, 99);
     for (const n of [0, 1, 2]) setTimeout(() => tone(660, 0.5, 'triangle', 0.25, 1), n * 250);
     hype = 1;
   }
@@ -244,18 +358,13 @@ function react(event) {
 
 function updateHud() {
   match.fighters.forEach((f, i) => {
+    $('card' + i).querySelector('b').textContent = `${playerName(i)} · ${f.def.name}`;
     const bars = $('card' + i).querySelectorAll('.bar i');
     [f.hp, f.stamina, f.gain].forEach((v, n) => { bars[n].style.width = v + '%'; });
   });
-  const [me, foe] = match.fighters;
-  const touch = !$('touch').hidden;
-  const [space, pinKey, finishKey] = touch ? ['Block', 'Pin', 'Finisher'] : ['Space', 'P', 'I'];
-  let text = '';
-  if (match.winner !== null) text = '';
-  else if (me.state === 'pinned') text = `TAP ${space.toUpperCase()} TO KICK OUT! ${Math.min(99, Math.floor((me.escape / match.pin.need) * 100))}%`;
-  else if (me.state === 'down') text = `Tap ${space} to get up`;
-  else if (foe.state === 'down' && distance(me, foe) <= 1.8) text = `Press ${pinKey} to pin`;
-  else if (me.gain >= 100) text = `GAIN FULL! Get close and press ${finishKey} for ${me.def.finisher}`;
+  // Phone players read their hints on their own phone.
+  const keys = $('touch').hidden ? ['Space', 'P', 'I'] : ['Block', 'Pin', 'Finisher'];
+  const text = !pads[0] && isHuman(0) ? promptFor(0, keys) : '';
   if ($('prompt').textContent !== text) $('prompt').textContent = text;
 }
 
@@ -271,16 +380,18 @@ function frame(now) {
     while (acc >= DT) {
       acc -= DT;
       if (match.winner === null) {
-        step(match, [playerInput(), think(ai, match, 1, DT)], DT);
+        step(match, [inputFor(0), inputFor(1)], DT);
         match.events.forEach(react);
       } else if ((overTime += DT) > 3.5 && $('menu').hidden) {
         $('menu').hidden = false;
         $('touch').hidden = true;
         $('banner').textContent = '';
+        lobby();
       }
     }
     match.fighters.forEach((f, i) => pose(models[i], f, match, i, time, dt));
     updateHud();
+    if (playing()) lobby();
     const [a, b] = match.fighters;
     focus.lerp(new THREE.Vector3((a.x + b.x) / 2, 0.8, (a.z + b.z) / 2), Math.min(1, dt * 4));
   } else {
@@ -302,3 +413,5 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+lobby();
+connectScreen();
