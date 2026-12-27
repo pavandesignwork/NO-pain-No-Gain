@@ -95,4 +95,13 @@ stick.addEventListener('pointercancel', lift);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { input.block = false; lift(); } });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
+// iPhone Safari zooms even when the page asks it not to: two thumbs look like a
+// pinch and fast taps look like a double-tap. Cancel both. Pointer events, which
+// drive the controls, still arrive; the lobby keeps its normal taps.
+const stop = (e) => e.preventDefault();
+for (const type of ['gesturestart', 'gesturechange', 'touchmove', 'dblclick']) {
+  document.addEventListener(type, stop, { passive: false });
+}
+for (const type of ['touchstart', 'touchend']) $('play').addEventListener(type, stop, { passive: false });
+
 link = joinPad(room, { data: receive, closed });

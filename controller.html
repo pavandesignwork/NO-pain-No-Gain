@@ -8,8 +8,10 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   [hidden] { display: none !important; }
   html, body { height: 100%; overflow: hidden; background: #0b0a12; color: #fff; font: 16px system-ui, sans-serif;
-    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  body { display: flex; flex-direction: column; padding: 8px; gap: 8px; }
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+  /* Pin the page to the visible screen so it cannot be scrolled or dragged around. */
+  body { position: fixed; inset: 0; display: flex; flex-direction: column; padding: 8px; gap: 8px; }
   header { text-align: center; font-weight: 800; }
   #status { color: #facc15; min-height: 1.3em; }
   button { font: 800 18px system-ui; color: #fff; background: #27243f; border: 2px solid #ffffff55; border-radius: 14px; touch-action: none; }
