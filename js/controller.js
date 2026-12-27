@@ -1,24 +1,24 @@
 // Phone side: pick a wrestler, then send stick and button input to the screen.
 import { ROSTER } from './combat.js';
+import { joinPad } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const room = new URLSearchParams(location.search).get('room');
 const input = { x: 0, z: 0, block: false };
-let ws, pick = null;
+let link = null, pick = null;
 
-const send = (data) => ws?.readyState === 1 && ws.send(JSON.stringify(data));
+const send = (data) => link?.send(data);
 const sendMove = () => send({ type: 'move', ...input });
 
-function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/?role=pad&room=${room}`);
-  ws.onmessage = (e) => receive(JSON.parse(e.data));
-  ws.onclose = (e) => {
-    $('lobby').hidden = $('play').hidden = true;
-    $('who').textContent = e.code === 4002 ? 'This game already has 2 players'
-      : e.code === 4000 || e.code === 4001 ? 'Game not found. Scan the code on the screen again.' : 'Reconnecting…';
-    $('status').textContent = '';
-    if (e.code !== 4000 && e.code !== 4001) setTimeout(connect, 1500);
-  };
+const PROBLEMS = {
+  full: 'This game already has 2 players',
+  gone: 'Game not found. Scan the code on the screen again.',
+  retry: 'Reconnecting…',
+};
+function closed(reason) {
+  $('lobby').hidden = $('play').hidden = true;
+  $('who').textContent = PROBLEMS[reason];
+  $('status').textContent = '';
 }
 
 function receive(m) {
@@ -95,4 +95,4 @@ stick.addEventListener('pointercancel', lift);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { input.block = false; lift(); } });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
-connect();
+link = joinPad(room, { data: receive, closed });

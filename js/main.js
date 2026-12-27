@@ -2,6 +2,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { ROSTER, RING, MOVES, createMatch, step, distance } from './combat.js';
 import { createAI, think } from './ai.js';
+import { hostScreen } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true });
@@ -197,37 +198,23 @@ function playerInput() {
 // ---------- phones ----------
 // pads[n] is set while a phone is player n + 1. Without the game server this stays empty.
 const pads = [null, null];
-let socket = null;
+let link = null;
 const newPad = () => ({ x: 0, z: 0, block: false, presses: [], pick: null, sent: '' });
-const tell = (slot, data) => socket?.readyState === 1 && socket.send(JSON.stringify({ to: slot, data }));
+const tell = (slot, data) => link?.send(slot, data);
 
 function connectScreen() {
-  if (!location.protocol.startsWith('http')) return;
-  try { socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/?role=screen`); } catch { return; }
-  let welcomed = false;
-  socket.onmessage = (e) => {
-    const m = JSON.parse(e.data);
-    if (m.type === 'room') {
-      welcomed = true;
+  link = hostScreen({
+    room(url, qrImage) {
       $('join').hidden = false;
-      $('qr').src = '/qr?text=' + encodeURIComponent(m.url);
-      $('joinurl').textContent = m.url;
-      $('wifi').hidden = m.url.startsWith('https:'); // hosted online: any network works
-    } else if (m.type === 'join') {
-      pads[m.slot] = newPad();
-    } else if (m.type === 'leave') {
-      pads[m.slot] = null; // the computer takes over mid-match
-    } else if (m.type === 'pad' && pads[m.slot]) {
-      padMessage(pads[m.slot], m.data);
-    }
-    lobby();
-  };
-  socket.onclose = () => {
-    pads.fill(null);
-    $('join').hidden = true;
-    lobby();
-    if (welcomed) setTimeout(connectScreen, 2000);
-  };
+      $('qr').src = qrImage;
+      $('joinurl').textContent = url;
+      $('wifi').hidden = url.startsWith('https:'); // hosted online
+    },
+    join(slot) { pads[slot] = newPad(); lobby(); },
+    leave(slot) { pads[slot] = null; lobby(); }, // the computer takes over mid-match
+    data(slot, message) { if (pads[slot] && message) { padMessage(pads[slot], message); lobby(); } },
+    lost() { pads.fill(null); $('join').hidden = true; lobby(); },
+  });
 }
 
 const unit = (v) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);

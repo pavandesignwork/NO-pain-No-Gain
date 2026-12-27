@@ -10,7 +10,7 @@ import QRCode from 'qrcode';
 const FILES = new Map([
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/style.css', 'style.css'],
   ['/controller.html', 'controller.html'], ['/js/main.js', 'js/main.js'],
-  ['/js/combat.js', 'js/combat.js'], ['/js/ai.js', 'js/ai.js'], ['/js/controller.js', 'js/controller.js'],
+  ['/js/combat.js', 'js/combat.js'], ['/js/ai.js', 'js/ai.js'], ['/js/controller.js', 'js/controller.js'], ['/js/net.js', 'js/net.js'],
 ]);
 const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript' };
 

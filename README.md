@@ -36,6 +36,14 @@ If a phone can't load the page, allow Node.js through the computer's firewall. S
 
 Touch screens get on-screen buttons.
 
+## Put it online (GitHub Pages)
+
+1. Make the repository public (**Settings → General → Change visibility**). Pages on a private repository needs a paid GitHub plan.
+2. **Settings → Pages → Build and deployment**: choose **Deploy from a branch**, then `main` and `/ (root)`, and save.
+3. After a minute or two the game is at https://pavandesignwork.github.io/NO-pain-No-Gain/
+
+There is no game server on Pages: phones connect straight to the screen (WebRTC), introduced by the free [PeerJS](https://peerjs.com) service. Keeping the phones on the same Wi-Fi as the screen works best.
+
 ## Put it online (Render)
 
 No computer setup needed to play: open one link on the big screen and scan the QR code. Phones can be on any network.
