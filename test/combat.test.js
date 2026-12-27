@@ -147,3 +147,62 @@ test('computer fighters use both the ladder and the table', () => {
   console.log('pickups', seen.pickup, 'table slams', seen.table);
   assert.ok(seen.pickup > 0 && seen.table > 0);
 });
+
+function onLadder() {
+  const m = createMatch(ROSTER[2], ROSTER[2]);
+  const [a, b] = m.fighters, ladder = m.props[1];
+  Object.assign(a, { x: ladder.x, z: ladder.z });
+  Object.assign(b, { x: ladder.x + 3, z: ladder.z });
+  for (const action of ['grab', 'grab', 'grab']) { // pick up, stand up, climb
+    step(m, [{ ...idle, action }, idle], DT);
+    run(m, idle, idle, 0.5);
+  }
+  run(m, idle, idle, 0.7);
+  assert.equal(a.state, 'perch');
+  return { m, a, b, ladder };
+}
+
+test('dive from the ladder hurts the target and topples the ladder', () => {
+  const { m, a, b, ladder } = onLadder();
+  step(m, [{ ...idle, action: 'punch' }, idle], DT);
+  run(m, idle, idle, 0.75);
+  assert.equal(b.hp, 74);
+  assert.equal(b.state, 'down');
+  assert.equal(ladder.up, false);
+  assert.equal(ladder.user, null);
+  assert.ok(a.hp === 100);
+});
+
+test('a dive can be dodged, and a climber can be knocked off', () => {
+  const miss = onLadder();
+  step(miss.m, [{ ...idle, action: 'punch' }, idle], DT);
+  miss.b.z -= 3;
+  run(miss.m, idle, idle, 0.75);
+  assert.equal(miss.a.hp, 90);
+  assert.equal(miss.b.hp, 100);
+
+  const hit = onLadder();
+  Object.assign(hit.b, { x: hit.a.x + 1.2, z: hit.a.z, yaw: -Math.PI / 2 });
+  step(hit.m, [idle, { ...idle, action: 'punch' }], DT);
+  run(hit.m, idle, idle, 0.4);
+  assert.equal(hit.a.state, 'down');
+  assert.equal(hit.a.hp, 86);
+  assert.equal(hit.ladder.user, null);
+});
+
+test('computer fighters climb and dive', () => {
+  let seed = 5;
+  const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let dives = 0;
+  for (let n = 0; n < 60; n++) {
+    const m = createMatch(ROSTER[n % 3], ROSTER[(n + 1) % 3], ROSTER[(n + 2) % 3]);
+    const ais = m.fighters.map(() => createAI(rng));
+    while (m.winner === null && m.time < 900) {
+      step(m, ais.map((ai, i) => think(ai, m, i, DT)), DT);
+      dives += m.events.filter((e) => e.type === 'dive').length;
+    }
+    assert.notEqual(m.winner, null);
+  }
+  console.log('dives', dives);
+  assert.ok(dives > 0);
+});

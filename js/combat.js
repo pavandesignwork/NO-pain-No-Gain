@@ -43,8 +43,15 @@ const LADDER_HITS = 3;        // landed swings before the ladder breaks
 const RESPAWN = 14;           // seconds until a broken table or ladder is replaced
 const createProps = () => [
   { type: 'table', x: 0, z: -3, yaw: 0, broken: 0, holder: null, hits: 0 },
-  { type: 'ladder', x: -3.3, z: 2.2, yaw: 0.6, broken: 0, holder: null, hits: 0 },
+  { type: 'ladder', x: -3.3, z: 2.2, yaw: 0.6, broken: 0, holder: null, hits: 0, up: false, user: null },
 ];
+
+export const CLIMB_TIME = 1.0;
+export const DIVE_TIME = 0.7;
+const PERCH_LIMIT = 4;        // seconds you can wait on top before climbing down
+const DIVE_DAMAGE = 26;
+const DIVE_SPAN = 5;          // how far a dive carries
+const FALL_DAMAGE = 8;        // extra for being knocked off the ladder
 
 export function createMatch(...defs) {
   return { fighters: defs.map((def, i) => createFighter(def, ...STARTS[defs.length][i])),
@@ -62,11 +69,18 @@ export function nearest(match, i, test = () => true) {
   return best;
 }
 
-const onFeet = (f) => f.state !== 'down' && f.state !== 'getup' && f.state !== 'pinned';
+const onFeet = (f) => !['down', 'getup', 'pinned', 'dive'].includes(f.state);
 const PART = { punch: 'head', kick: 'legs', grab: 'body', finisher: 'body', swing: 'head' };
 
 export const heldBy = (match, i) => match.props.find((p) => p.holder === i) || null;
-export const ladderInReach = (match, f) => match.props.find((p) => p.type === 'ladder' && !p.broken && p.holder === null && distance(p, f) <= 1.3) || null;
+export const ladderInReach = (match, f) => match.props.find((p) => p.type === 'ladder' && !p.broken && p.holder === null && p.user === null && distance(p, f) <= 1.3) || null;
+
+// Whoever is on the ladder comes off it and it falls flat.
+function topple(match, i) {
+  const item = match.props.find((p) => p.user === i);
+  if (item) Object.assign(item, { user: null, up: false });
+  return !!item;
+}
 export const tableNear = (match, f) => match.props.find((p) => p.type === 'table' && !p.broken && distance(p, f) <= TABLE_REACH) || null;
 
 function drop(match, i) {
@@ -74,6 +88,7 @@ function drop(match, i) {
   if (!item) return;
   const f = match.fighters[i];
   item.holder = null;
+  item.up = false;
   item.x = clamp(f.x + Math.sin(f.yaw) * 0.8, -RING + 0.5, RING - 0.5);
   item.z = clamp(f.z + Math.cos(f.yaw) * 0.8, -RING + 0.5, RING - 0.5);
   item.yaw = f.yaw + Math.PI / 2;
@@ -91,14 +106,26 @@ function setState(f, state, duration = 0) {
 
 function startMove(match, i, name) {
   const f = match.fighters[i];
+  if (f.state === 'perch') return startDive(match, i);
   const item = heldBy(match, i);
   if (item) {
     // With a ladder in your hands, strikes swing it and Grab puts it down.
     if (name === 'punch' || name === 'kick') name = 'swing';
-    else if (name === 'grab') { drop(match, i); return true; }
+    else if (name === 'grab') {
+      drop(match, i);
+      item.up = true; // Grab stands it up, ready to climb
+      return true;
+    }
     else drop(match, i);
   } else if (name === 'grab' && !nearest(match, i, (o) => onFeet(o) && distance(f, o) <= MOVES.grab.range)) {
     const ladder = ladderInReach(match, f);
+    if (ladder && ladder.up) {
+      ladder.user = i;
+      f.x = ladder.x; f.z = ladder.z;
+      setState(f, 'climb', CLIMB_TIME);
+      match.events.push({ type: 'climb', who: i });
+      return true;
+    }
     if (ladder) {
       ladder.holder = i;
       setState(f, 'lift', 0.35);
@@ -118,6 +145,61 @@ function startMove(match, i, name) {
   f.move = name; f.landed = false;
   match.events.push({ type: 'swing', who: i, move: name });
   return true;
+}
+
+// Aimed where the target is at take-off, so they can get out of the way.
+function startDive(match, i) {
+  const f = match.fighters[i];
+  const target = nearest(match, i, (o) => o.state !== 'dive');
+  const tx = target ? target.x : f.x, tz = target ? target.z : f.z;
+  const d = Math.hypot(tx - f.x, tz - f.z), k = d > DIVE_SPAN ? DIVE_SPAN / d : 1;
+  setState(f, 'dive', DIVE_TIME);
+  f.from = { x: f.x, z: f.z };
+  f.to = { x: f.x + (tx - f.x) * k, z: f.z + (tz - f.z) * k };
+  if (d > 0.01) f.yaw = Math.atan2(tx - f.x, tz - f.z);
+  topple(match, i);
+  match.events.push({ type: 'dive', who: i });
+  return true;
+}
+
+function finishDive(match, i) {
+  const a = match.fighters[i];
+  const b = nearest(match, i, (o) => o.state !== 'dive' && distance(a, o) <= 1.2);
+  if (!b) {
+    a.hp = Math.max(0, a.hp - 10);
+    a.pain.body += 10;
+    setState(a, 'down', 2);
+    match.events.push({ type: 'miss', who: i, move: 'dive' });
+    return;
+  }
+  const target = match.fighters.indexOf(b), damage = DIVE_DAMAGE * a.def.power;
+  b.hp = Math.max(0, b.hp - damage);
+  b.pain.body += damage;
+  b.gain = Math.min(100, b.gain + damage * 1.6);
+  a.gain = Math.min(100, a.gain + damage * 0.7);
+  match.events.push({ type: 'hit', who: i, target, move: 'dive', damage });
+  drop(match, target);
+  topple(match, target);
+  if (match.pin && (match.pin.by === target || match.pin.on === target)) {
+    const other = match.fighters[match.pin.by === target ? match.pin.on : match.pin.by];
+    setState(other, 'getup', 0.6);
+    match.pin = null;
+    match.events.push({ type: 'breakup', who: i });
+  }
+  slamThroughTable(match, i, target);
+  setState(b, 'down', 1.6 + (100 - b.hp) / 45);
+  setState(a, 'down', 0.7);
+}
+
+function slamThroughTable(match, i, target) {
+  const b = match.fighters[target], table = tableNear(match, b);
+  if (!table) return;
+  b.hp = Math.max(0, b.hp - TABLE_DAMAGE);
+  b.pain.body += TABLE_DAMAGE;
+  b.gain = Math.min(100, b.gain + TABLE_DAMAGE);
+  b.x = table.x; b.z = table.z;
+  breakProp(match, table);
+  match.events.push({ type: 'table', who: i, target });
 }
 
 function land(match, i) {
@@ -147,14 +229,12 @@ function land(match, i) {
     const item = heldBy(match, i);
     if (item && ++item.hits >= LADDER_HITS) breakProp(match, item);
   }
-  const table = (a.move === 'grab' || a.move === 'finisher') && tableNear(match, b);
-  if (table) {
-    b.hp = Math.max(0, b.hp - TABLE_DAMAGE);
-    b.pain.body += TABLE_DAMAGE;
-    b.gain = Math.min(100, b.gain + TABLE_DAMAGE);
-    b.x = table.x; b.z = table.z;
-    breakProp(match, table);
-    match.events.push({ type: 'table', who: i, target });
+  if (a.move === 'grab' || a.move === 'finisher') slamThroughTable(match, i, target);
+  if (topple(match, target)) {
+    b.hp = Math.max(0, b.hp - FALL_DAMAGE);
+    b.pain.body += FALL_DAMAGE;
+    match.events.push({ type: 'fall', who: target });
+    setState(b, 'down', 1.8 + (100 - b.hp) / 45);
   }
   // Hitting the one who is covering someone saves the pinned fighter.
   if (match.pin && match.fighters[match.pin.by] === b) {
@@ -162,6 +242,7 @@ function land(match, i) {
     match.pin = null;
     match.events.push({ type: 'breakup', who: i });
   }
+  if (b.state === 'down') return; // already fell off the ladder
   if (m.knockdown || b.hp === 0) {
     setState(b, 'down', 1.4 + (100 - b.hp) / 45);
   } else {
@@ -236,6 +317,20 @@ export function step(match, inputs, dt) {
       if (f.state === 'attack' && f.t >= f.duration) setState(f, 'idle');
     } else if (f.state === 'hurt' || f.state === 'getup' || f.state === 'lift') {
       if (f.t >= f.duration) setState(f, 'idle');
+    } else if (f.state === 'climb') {
+      if (f.t >= f.duration) setState(f, 'perch', PERCH_LIMIT);
+    } else if (f.state === 'perch') {
+      if (['punch', 'kick', 'grab', 'finisher'].includes(input.action)) startDive(match, i);
+      else if (input.block || f.t >= f.duration) {
+        const ladder = match.props.find((p) => p.user === i);
+        if (ladder) { ladder.user = null; f.x = clamp(ladder.x + Math.sin(f.yaw) * 0.6, -RING, RING); f.z = clamp(ladder.z + Math.cos(f.yaw) * 0.6, -RING, RING); }
+        setState(f, 'idle');
+      }
+    } else if (f.state === 'dive') {
+      const k = Math.min(1, f.t / f.duration);
+      f.x = f.from.x + (f.to.x - f.from.x) * k;
+      f.z = f.from.z + (f.to.z - f.from.z) * k;
+      if (k >= 1) finishDive(match, i);
     } else if (f.state === 'down') {
       if (input.mash) f.t += 0.07;
       if (f.t >= f.duration) setState(f, 'getup', 0.6);
@@ -259,7 +354,7 @@ export function step(match, inputs, dt) {
   }
 
   // Keep standing fighters apart, and everyone inside the ropes.
-  const standing = match.fighters.filter((f) => !f.out && !['down', 'pinned', 'pinning'].includes(f.state));
+  const standing = match.fighters.filter((f) => !f.out && !['down', 'pinned', 'pinning', 'climb', 'perch', 'dive'].includes(f.state));
   const min = 0.85;
   standing.forEach((a, n) => standing.slice(n + 1).forEach((b) => {
     const d = distance(a, b);

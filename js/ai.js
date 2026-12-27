@@ -19,6 +19,11 @@ export function think(ai, match, i, dt) {
     ai.mashWait = 0.11 + ai.rng() * 0.08;
   }
 
+  // On top of the ladder: take a moment, then jump.
+  if (me.state === 'perch') {
+    return { x: 0, z: 0, block: false, mash, action: me.t > 0.35 ? 'punch' : null };
+  }
+
   ai.wait -= dt;
   if (ai.wait <= 0 && me.state === 'idle') {
     ai.wait = 0.22 + ai.rng() * 0.22;
@@ -27,7 +32,15 @@ export function think(ai, match, i, dt) {
     const stand = { x: 0, z: 0, block: false };
     const away = { x: -toward.x, z: -toward.z, block: false };
     ai.plan = stand;
-    if (foe.state === 'down') {
+    const standing = match.props.find((p) => p.type === 'ladder' && !p.broken && p.up && p.user === null);
+    const holding = heldBy(match, i);
+    if (holding && d > 1 && (foe.state === 'down' ? d < 4.5 : d > 2.4 && r < 0.5)) {
+      action = 'grab'; // stand the ladder up
+    } else if (standing && distance(me, standing) < 4 && (foe.state === 'down' ? foe.hp >= 35 : d > 1.8)) {
+      const gap = distance(me, standing) || 1;
+      if (gap <= 1.2 && d > MOVES.grab.range) action = 'grab';
+      else ai.plan = { x: (standing.x - me.x) / gap, z: (standing.z - me.z) / gap, block: false };
+    } else if (foe.state === 'down') {
       if (foe.hp < 65) { ai.plan = d > 1.5 ? toward : stand; if (d <= 1.8) action = 'pin'; }
       else ai.plan = d < 2.2 ? away : stand;
     } else if (foe.state === 'attack' && d < 2 && r < 0.4) {
@@ -43,7 +56,7 @@ export function think(ai, match, i, dt) {
     } else if (d <= MOVES.grab.range && tableNear(match, foe) && r < 0.8) {
       action = 'grab';
     } else if (d > 1.6) {
-      const ladder = match.props.find((p) => p.type === 'ladder' && !p.broken && p.holder === null);
+      const ladder = match.props.find((p) => p.type === 'ladder' && !p.broken && !p.up && p.holder === null);
       const fetch = ladder && distance(me, ladder) < 3 && d > 2.5 && r < 0.5;
       ai.plan = fetch
         ? { x: (ladder.x - me.x) / (distance(me, ladder) || 1), z: (ladder.z - me.z) / (distance(me, ladder) || 1), block: false }

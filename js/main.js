@@ -1,6 +1,6 @@
 // Rendering, input, sound and HUD. The rules live in combat.js.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-import { ROSTER, MOVES, MAX_FIGHTERS, createMatch, step, distance, nearest, heldBy, ladderInReach, tableNear } from './combat.js';
+import { ROSTER, MOVES, MAX_FIGHTERS, CLIMB_TIME, createMatch, step, distance, nearest, heldBy, ladderInReach, tableNear } from './combat.js';
 import { createAI, think } from './ai.js';
 import { hostScreen } from './net.js';
 import { buildArena, mesh, createPropModel } from './arena.js';
@@ -44,6 +44,16 @@ function drawProps(dt) {
         half.rotation.z += (fold - half.rotation.z) * Math.min(1, dt * 14);
       });
     } else if (item.holder === null) {
+      model.userData.frames.forEach((frame, n) => {
+        const side = n ? 1 : -1;
+        frame.position.z = item.up ? side * 0.26 : 0;
+        frame.rotation.x = item.up ? -side * 0.27 : 0;
+      });
+      if (item.up) {
+        model.position.set(item.x, 0.97, item.z);
+        model.rotation.set(0, 0, 0);
+        continue;
+      }
       model.position.set(item.x, 0.06, item.z);
       model.rotation.set(-Math.PI / 2, 0, item.yaw, 'YXZ');
     } else {
@@ -84,6 +94,17 @@ function pose(model, f, match, i, time, dt) {
   if (f.state === 'hurt') Object.assign(p, { lean: -0.45, al: 0.3, ar: 0.3, el: -0.6, er: -0.6 });
   if (f.state === 'down' || f.state === 'pinned') Object.assign(p, { tilt: -Math.PI / 2, lift: 0.22, al: -0.2, ar: -0.2, el: 0, er: 0, lean: 0 });
   if (f.state === 'getup') Object.assign(p, { lean: 0.8, ll: -1, lr: -0.4, kl: 1.6, kr: 1 });
+  const PERCH = 1.45; // feet height at the top of the ladder
+  if (f.state === 'climb') {
+    const step_ = Math.sin(time * 12);
+    Object.assign(p, { lift: PERCH * Math.min(1, f.t / CLIMB_TIME), al: -2.4 + step_ * 0.4, ar: -2.4 - step_ * 0.4, el: -0.6, er: -0.6,
+      ll: -0.6 - step_ * 0.5, lr: -0.6 + step_ * 0.5, kl: 1.1, kr: 1.1 });
+  }
+  if (f.state === 'perch') Object.assign(p, { lift: PERCH, al: -2.8, ar: -2.8, el: -0.3, er: -0.3, kl: 0.6, kr: 0.6, ll: -0.4, lr: -0.4 });
+  if (f.state === 'dive') {
+    const k = Math.min(1, f.t / f.duration);
+    Object.assign(p, { lift: PERCH * (1 - k) + Math.sin(k * Math.PI) * 1.1 + 0.2 * k, tilt: k * Math.PI / 2, al: -2.9, ar: -2.9, el: 0, er: 0, ll: 0.2, lr: -0.2, kl: 0.3, kr: 0.3, lean: 0 });
+  }
   if (match.winner === i) Object.assign(p, { al: -2.9, ar: -2.9, el: -0.2, er: -0.2, lean: -0.1, lift: Math.abs(Math.sin(time * 5)) * 0.3 });
 
   let x = f.x, z = f.z, yaw = f.yaw;
@@ -201,7 +222,7 @@ function lobby() {
     const n = seats.indexOf(i);
     if (playing()) {
       if (n < 0) text = 'Match in progress. You join the next one.';
-      else text = match.fighters[n].out ? "You're out!" : promptFor(n, ['Block', 'Pin', 'Finisher', 'Grab']) || 'Fight!';
+      else text = match.fighters[n].out ? "You're out!" : promptFor(n, ['Block', 'Pin', 'Finisher', 'Grab', 'Punch']) || 'Fight!';
     }
     const state = { type: 'screen', playing: playing() && n >= 0, canStart: canStart() && !playing(), text };
     const json = JSON.stringify(state);
@@ -322,12 +343,14 @@ function promptFor(i, keys) {
   if (!match || match.winner !== null) return '';
   const me = match.fighters[i];
   if (me.out) return '';
+  if (me.state === 'perch') return `Press ${keys[4]} to DIVE! (${space} climbs down)`;
   if (me.state === 'pinned') return `TAP ${space.toUpperCase()} TO KICK OUT! ${Math.min(99, Math.floor((me.escape / match.pin.need) * 100))}%`;
   if (me.state === 'down') return `Tap ${space} to get up`;
   const grabKey = keys[3];
+  if (ladderInReach(match, me)?.up) return `Press ${grabKey} to climb the ladder`;
   if (!match.pin && nearest(match, i, (f) => f.state === 'down' && distance(me, f) <= 1.8)) return `Press ${pinKey} to pin`;
   if (me.gain >= 100) return `GAIN FULL! Get close and press ${finishKey} for ${me.def.finisher}`;
-  if (heldBy(match, i)) return `Press ${keys[4] || 'Punch'} to swing the ladder`;
+  if (heldBy(match, i)) return `${keys[4]}: swing the ladder. ${grabKey}: stand it up`;
   if (ladderInReach(match, me)) return `Press ${grabKey} to pick up the ladder`;
   if (nearest(match, i, (f) => distance(me, f) <= MOVES.grab.range && tableNear(match, f))) return `Press ${grabKey} to slam them through the table!`;
   return '';
@@ -341,6 +364,7 @@ function react(event) {
     tone(big ? 90 : 160, big ? 0.35 : 0.12, 'sawtooth', big ? 0.3 : 0.18, 0.3);
     if (event.move === 'finisher') banner(match.fighters[event.who].def.finisher.toUpperCase() + '!', 1.6);
     else if (event.move === 'grab') banner('SLAM!');
+    else if (event.move === 'dive') banner('FROM THE TOP!', 1.5);
     if (padOf(event.target)) tell(seats[event.target], { type: 'buzz', ms: big ? 250 : 60 });
   } else if (event.type === 'block') tone(300, 0.08, 'square', 0.08);
   else if (event.type === 'swing' && event.move === 'finisher') tone(200, 0.45, 'triangle', 0.2, 5);
@@ -348,6 +372,8 @@ function react(event) {
   else if (event.type === 'table') { banner('THROUGH THE TABLE!', 1.6); shake = 0.5; hype = 1; }
   else if (event.type === 'break') { tone(120, 0.5, 'sawtooth', 0.3, 0.2); tone(700, 0.2, 'square', 0.12, 0.3); }
   else if (event.type === 'pickup') tone(420, 0.1, 'triangle', 0.15, 1.5);
+  else if (event.type === 'dive') { tone(300, 0.7, 'triangle', 0.2, 3); hype = 1; }
+  else if (event.type === 'fall') banner('KNOCKED OFF!', 1.3);
   else if (event.type === 'kickout') banner('KICK OUT!', 1.2);
   else if (event.type === 'breakup') banner('BROKEN UP!', 1);
   else if (event.type === 'pin') match.covering[event.who] = event.on;
@@ -381,7 +407,7 @@ function updateHud() {
   const t = Math.floor(match.time);
   setText($('clock'), `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
   // Phone players read their hints on their own phone.
-  const keys = $('touch').hidden ? ['Space', 'P', 'I', 'L', 'J'] : ['Block', 'Pin', 'Finisher', 'Grab'];
+  const keys = $('touch').hidden ? ['Space', 'P', 'I', 'L', 'J'] : ['Block', 'Pin', 'Finisher', 'Grab', 'Punch'];
   const text = seats[0] === 'keys' ? promptFor(0, keys) : '';
   if ($('prompt').textContent !== text) $('prompt').textContent = text;
 }
@@ -405,6 +431,12 @@ function moveReferee(time, dt) {
     x = mx > 0 ? -3.8 : 3.8;
     yaw = mx > 0 ? 0.8 : -0.8;
   }
+  // Walk round the table, not through it.
+  const table = match?.props.find((p) => p.type === 'table' && !p.broken);
+  if (table) {
+    const d = Math.hypot(pos.x - table.x, pos.z - table.z) || 1;
+    if (d < 1.2) { x = table.x + ((pos.x - table.x) / d) * 1.5; z = table.z + ((pos.z - table.z) / d) * 1.5; }
+  }
   const walking = Math.hypot(x - pos.x, z - pos.z) > 0.3;
   pos.x += (x - pos.x) * step_;
   pos.z += (z - pos.z) * step_;
@@ -423,6 +455,9 @@ function moveReferee(time, dt) {
     arm.bottom.rotation.x = -0.3;
   });
 }
+
+// True while someone is on or off the ladder, so the camera can make room.
+const aloft = () => !!match && match.fighters.some((f) => ['climb', 'perch', 'dive'].includes(f.state));
 
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -448,14 +483,14 @@ function frame(now) {
     if (playing()) lobby();
     const alive = match.fighters.filter((f) => !f.out);
     const mean = (key) => alive.reduce((sum, f) => sum + f[key], 0) / alive.length;
-    focus.lerp(new THREE.Vector3(mean('x'), 0.6, mean('z')), Math.min(1, dt * 4));
+    focus.lerp(new THREE.Vector3(mean('x'), aloft() ? 1.9 : 0.6, mean('z')), Math.min(1, dt * 4));
   } else {
     focus.set(0, 0.8, 0);
   }
   // Pull back on narrow screens and when the fighters are far apart.
   const alive = match ? match.fighters.filter((f) => !f.out) : [];
   const spread = match ? Math.max(0, ...alive.flatMap((a) => alive.map((b) => distance(a, b)))) : 6;
-  const reach = (6.5 + spread * 0.55) * Math.max(1, 1.25 / camera.aspect);
+  const reach = (6.5 + spread * 0.55 + (aloft() ? 2.2 : 0)) * Math.max(1, 1.25 / camera.aspect);
   const sway = match ? 0 : Math.sin(time * 0.2) * 5;
   camera.position.lerp(new THREE.Vector3(focus.x * 0.4 + sway, reach * 0.68, focus.z * 0.5 + reach * 0.92), Math.min(1, dt * 3));
   camera.lookAt(focus);

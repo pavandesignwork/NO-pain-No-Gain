@@ -56,7 +56,8 @@ On the free plan the site sleeps after 15 minutes without traffic and takes abou
 
 ## Ladder and table
 
-- **Ladder:** press Grab next to it (with nobody in grab range) to pick it up. Punch or Kick swings it, Grab puts it down. It breaks after three landed swings, and you drop it if you're hit.
+- **Ladder:** press Grab next to it (with nobody in grab range) to pick it up. Punch or Kick swings it. It breaks after three landed swings, and you drop it if you're hit.
+- **Dive:** while carrying the ladder, press Grab to stand it up. Press Grab beside it to climb, then Punch to dive onto the nearest rival (Block climbs down). A hit knocks you off, and a dive that misses hurts you.
 - **Table:** grab or finish an opponent who is close to it to put them through it for extra damage.
 
 Both are replaced a little while after they break.

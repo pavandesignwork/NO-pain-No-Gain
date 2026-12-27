@@ -120,8 +120,18 @@ export function createPropModel(type) {
       return half;
     });
   } else {
+    // Two ladder frames: lying flat they sit together, stood up they open into an A.
+    group.userData.frames = [-1, 1].map(() => {
+      const frame = new THREE.Group();
+      group.add(frame);
+      buildFrame(frame);
+      return frame;
+    });
+  }
+  return group;
+
+  function buildFrame(group) {
     for (const x of [-0.28, 0.28]) mesh(group, box(0.07, 2, 0.07), 0xb8bec9, x, 0, 0, { metalness: 0.7, roughness: 0.4 });
     for (let y = -0.8; y <= 0.81; y += 0.32) mesh(group, box(0.56, 0.05, 0.09), 0x9aa0ab, 0, y, 0, { metalness: 0.7 });
   }
-  return group;
 }
