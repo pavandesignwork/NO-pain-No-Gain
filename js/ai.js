@@ -1,0 +1,44 @@
+// Computer opponent: picks a plan a few times a second and sticks to it.
+import { distance, MOVES } from './combat.js';
+
+export function createAI(rng = Math.random) {
+  return { rng, wait: 0.6, plan: { x: 0, z: 0, block: false }, mashWait: 0 };
+}
+
+export function think(ai, match, i, dt) {
+  const me = match.fighters[i], foe = match.fighters[1 - i];
+  let action = null, mash = false;
+
+  ai.mashWait -= dt;
+  if ((me.state === 'pinned' || me.state === 'down') && ai.mashWait <= 0) {
+    mash = true;
+    ai.mashWait = 0.11 + ai.rng() * 0.08;
+  }
+
+  ai.wait -= dt;
+  if (ai.wait <= 0 && me.state === 'idle') {
+    ai.wait = 0.22 + ai.rng() * 0.22;
+    const d = distance(me, foe), r = ai.rng();
+    const toward = { x: (foe.x - me.x) / (d || 1), z: (foe.z - me.z) / (d || 1), block: false };
+    const stand = { x: 0, z: 0, block: false };
+    const away = { x: -toward.x, z: -toward.z, block: false };
+    ai.plan = stand;
+    if (foe.state === 'down') {
+      if (foe.hp < 65) { ai.plan = d > 1.5 ? toward : stand; if (d <= 1.8) action = 'pin'; }
+      else ai.plan = d < 2.2 ? away : stand;
+    } else if (foe.state === 'attack' && d < 2 && r < 0.4) {
+      ai.plan = { x: 0, z: 0, block: true };
+    } else if (me.gain >= 100) {
+      if (d <= MOVES.finisher.range - 0.15) action = 'finisher'; else ai.plan = toward;
+    } else if (me.stamina < 20) {
+      ai.plan = away;
+    } else if (d > 1.6) {
+      ai.plan = toward;
+    } else if (r < 0.34) action = 'punch';
+    else if (r < 0.52) action = 'kick';
+    else if (r < (foe.blocking ? 0.9 : 0.66)) { action = d <= MOVES.grab.range ? 'grab' : 'kick'; }
+    else if (r < 0.76) ai.plan = { x: 0, z: 0, block: true };
+    else if (r < 0.88) ai.plan = away;
+  }
+  return { ...ai.plan, action, mash };
+}

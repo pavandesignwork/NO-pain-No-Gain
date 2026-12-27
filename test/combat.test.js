@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ROSTER, RING, createMatch, step } from '../js/combat.js';
+import { createAI, think } from '../js/ai.js';
+
+const DT = 1 / 60;
+const idle = { x: 0, z: 0, block: false, action: null, mash: false };
+const run = (m, a, b, seconds) => { for (let t = 0; t < seconds; t += DT) step(m, [a, b], DT); };
+function close() {
+  const m = createMatch(ROSTER[2], ROSTER[2]);
+  m.fighters[0].x = -0.6; m.fighters[1].x = 0.6;
+  return m;
+}
+
+test('a punch hurts and feeds the victim more Gain than the attacker', () => {
+  const m = close();
+  step(m, [{ ...idle, action: 'punch' }, idle], DT);
+  run(m, idle, idle, 0.5);
+  const [a, b] = m.fighters;
+  assert.equal(b.hp, 94);
+  assert.ok(b.gain > a.gain);
+});
+
+test('blocking cuts punch damage but not grab damage', () => {
+  for (const [action, hp] of [['punch', 99.1], ['grab', 85]]) {
+    const m = close(), guard = { ...idle, block: true };
+    step(m, [idle, guard], DT);
+    step(m, [{ ...idle, action }, guard], DT);
+    run(m, idle, guard, 0.4);
+    assert.ok(Math.abs(m.fighters[1].hp - hp) < 0.01, `${action}: ${m.fighters[1].hp}`);
+  }
+});
+
+test('finisher needs a full meter', () => {
+  const m = close();
+  step(m, [{ ...idle, action: 'finisher' }, idle], DT);
+  assert.equal(m.fighters[0].state, 'idle');
+});
+
+test('pinning a worn-out opponent wins; a fresh one can kick out', () => {
+  const worn = close();
+  Object.assign(worn.fighters[1], { hp: 0, state: 'down', duration: 9 });
+  step(worn, [{ ...idle, action: 'pin' }, idle], DT);
+  run(worn, idle, idle, 3);
+  assert.equal(worn.winner, 0);
+
+  const fresh = close();
+  Object.assign(fresh.fighters[1], { state: 'down', duration: 9 });
+  step(fresh, [{ ...idle, action: 'pin' }, idle], DT);
+  for (let i = 0; i < 3; i++) step(fresh, [idle, { ...idle, mash: true }], DT);
+  assert.equal(fresh.pin, null);
+  assert.equal(fresh.winner, null);
+});
+
+test('computer vs computer matches finish inside the ropes', () => {
+  let seed = 7;
+  const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const lengths = [];
+  for (let n = 0; n < 30; n++) {
+    const m = createMatch(ROSTER[n % 3], ROSTER[(n + 1) % 3]);
+    const ais = [createAI(rng), createAI(rng)];
+    while (m.winner === null && m.time < 600) {
+      step(m, [think(ais[0], m, 0, DT), think(ais[1], m, 1, DT)], DT);
+      for (const f of m.fighters) assert.ok(Math.abs(f.x) <= RING && Math.abs(f.z) <= RING);
+    }
+    assert.notEqual(m.winner, null, `match ${n} never ended`);
+    lengths.push(m.time);
+  }
+  console.log('match seconds: min', Math.min(...lengths).toFixed(0), 'max', Math.max(...lengths).toFixed(0),
+    'avg', (lengths.reduce((a, b) => a + b) / lengths.length).toFixed(0));
+});

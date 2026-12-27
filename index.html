@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>No Pain No Gain</title>
+<meta name="claude:search" content="No Pain No Gain is a 3D arcade wrestling game. Pick a wrestler and fight the computer with punches, kicks, grabs, finishers and pins. Every hit you take charges your Gain meter. Plays with a keyboard or touch buttons.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" hidden>
+  <div class="card" id="card0"><b></b><div class="bar hp"><i></i></div><div class="bar st"><i></i></div><div class="bar gain"><i></i></div></div>
+  <div class="card right" id="card1"><b></b><div class="bar hp"><i></i></div><div class="bar st"><i></i></div><div class="bar gain"><i></i></div></div>
+</div>
+<div id="banner" aria-live="polite"></div>
+<div id="prompt"></div>
+
+<div id="touch" hidden>
+  <div id="pad">
+    <button data-key="KeyW" class="up" aria-label="Move up">▲</button>
+    <button data-key="KeyA" class="left" aria-label="Move left">◀</button>
+    <button data-key="KeyD" class="right" aria-label="Move right">▶</button>
+    <button data-key="KeyS" class="down" aria-label="Move down">▼</button>
+  </div>
+  <div id="acts">
+    <button data-key="KeyJ">Punch</button><button data-key="KeyK">Kick</button>
+    <button data-key="KeyL">Grab</button><button data-key="Space">Block</button>
+    <button data-key="KeyI" class="gold">Finisher</button><button data-key="KeyP">Pin</button>
+  </div>
+</div>
+
+<div id="menu">
+  <h1>NO PAIN <span>NO GAIN</span></h1>
+  <p>Pick your wrestler. Pin the other one for a 3-count.</p>
+  <div id="roster"></div>
+  <p class="help"><kbd>WASD</kbd> move · <kbd>J</kbd> punch · <kbd>K</kbd> kick · <kbd>L</kbd> grab · <kbd>Space</kbd> block · <kbd>I</kbd> finisher · <kbd>P</kbd> pin<br>
+  Pinned or knocked down? Tap <kbd>Space</kbd> fast. Taking hits fills your gold Gain bar.</p>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
